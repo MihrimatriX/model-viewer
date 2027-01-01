@@ -1,6 +1,8 @@
 // Ağır dönüştürücüler (assimp, OpenCascade, web-ifc) ana iş parçacığını kilitlemesin diye burada çalışır.
 /* global importScripts, assimpjs, occtimportjs, WebIFC */
 
+const LIBS = new URL('../libs/', self.location.href).href;
+
 function readSync(url) {
   const xhr = new XMLHttpRequest();
   xhr.open('GET', url, false);
@@ -14,8 +16,8 @@ function readSync(url) {
 }
 
 async function runAssimp({ name, buffer, baseUrl }) {
-  importScripts('/libs/assimpjs.js');
-  const ajs = await assimpjs({ locateFile: () => '/libs/assimpjs.wasm' });
+  importScripts(LIBS + 'assimpjs.js');
+  const ajs = await assimpjs({ locateFile: () => LIBS + 'assimpjs.wasm' });
   const cache = new Map();
   // Modelin başvurduğu yan dosyalar (animasyon, iskelet...) yalnızca istenirse okunur.
   const read = (file) => {
@@ -33,8 +35,8 @@ async function runAssimp({ name, buffer, baseUrl }) {
 }
 
 async function runOcct({ name, buffer }) {
-  importScripts('/libs/occt-import-js.js');
-  const occt = await occtimportjs({ locateFile: () => '/libs/occt-import-js.wasm' });
+  importScripts(LIBS + 'occt-import-js.js');
+  const occt = await occtimportjs({ locateFile: () => LIBS + 'occt-import-js.wasm' });
   const ext = name.split('.').pop().toLowerCase();
   const read = ext.startsWith('st') ? occt.ReadStepFile : ext.startsWith('ig') ? occt.ReadIgesFile : occt.ReadBrepFile;
   const result = read(new Uint8Array(buffer), null);
@@ -55,9 +57,9 @@ async function runOcct({ name, buffer }) {
 }
 
 async function runIfc({ buffer }) {
-  importScripts('/libs/web-ifc-api-iife.js');
+  importScripts(LIBS + 'web-ifc-api-iife.js');
   const api = new WebIFC.IfcAPI();
-  api.SetWasmPath('/libs/', true);
+  api.SetWasmPath(LIBS, true);
   await api.Init(undefined, true);
   const id = api.OpenModel(new Uint8Array(buffer), { COORDINATE_TO_ORIGIN: true });
   if (id < 0) throw new Error('ifc');

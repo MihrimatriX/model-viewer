@@ -20,12 +20,14 @@ import { GCodeLoader } from 'three/examples/jsm/loaders/GCodeLoader.js';
 import { BVHLoader } from 'three/examples/jsm/loaders/BVHLoader.js';
 import { PDBLoader } from 'three/examples/jsm/loaders/PDBLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import type { Ruler, Unit } from '../format.ts';
 import FORMATS from '../../shared/formats.json';
-import { assetUrl } from './assets.ts';
+import { appUrl, assetUrl, webBase } from './assets.ts';
 import { createManager, TextureContext } from './textures.ts';
 import { neutralize, prepareMaterials, type MaterialEntry, type StdMaterial } from './materials.ts';
 import type { FbxLink } from './fbxLinks.ts';
 import type { ParseMessage, ParseRequest } from './parse.worker.ts';
+import { guessUp, samplePoints, type Up, type UpOrigin } from './orient.ts';
 import { defaultMaterial, meshFrom, pointsFrom } from './simple.ts';
 import { decodeText } from './text.ts';
 import { unpackScene } from './transfer.ts';
@@ -43,16 +45,21 @@ export interface FormatInfo {
 export const formats = FORMATS as FormatInfo[];
 export const formatOf = (ext: string) => formats.find((f) => f.ext === ext);
 
-export interface LoadedModel {
+export interface LoadedModel extends Ruler {
   root: THREE.Group;
   content: THREE.Object3D;
   clips: THREE.AnimationClip[];
   materials: MaterialEntry[];
   textures: TextureContext;
   bytes: number;
-  /** Bir birimin metre karşılığı; bilinmiyorsa null. */
+  /** Bir birimin metre karşılığı; kullanıcı ölçeği değiştirdiyse onunki, bilinmiyorsa null. */
   unit: number | null;
-  zUp: boolean;
+  /** Dosyada yazan birim. */
+  fileUnit: number | null;
+  showIn: Unit | null;
+  /** Modelin kendi koordinatlarında yukarıyı gösteren eksen. */
+  up: Up;
+  upOrigin: UpOrigin;
   meta: [string, string][];
   notes: string[];
 }
@@ -111,9 +118,11 @@ export interface LoadOptions {
   onPhase?: (p: Phase) => void;
   /** Sekme kapanınca çözümleme yarıda kesilir; kuyruktaki sıradaki model beklemez. */
   signal?: AbortSignal;
+  /** Kullanıcının bu dosya için seçtiği yukarı ekseni. */
+  up?: Up;
 }
 
-export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { onPhase = () => {}, signal }: LoadOptions = {}): Promise<LoadedModel> {
+export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { onPhase = () => {}, signal, up: chosen }: LoadOptions = {}): Promise<LoadedModel> {
   const name = path.split(/[\\/]/).pop()!;
   const ext = name.split('.').pop()!.toLowerCase();
   const format = formatOf(ext);
@@ -137,7 +146,7 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
     textures,
     sidecars: [],
   };
-  const scan = window.api.scanTextures(path).then((n) => {
+  const scan = self.api.scanTextures(path).then((n) => {
     textures.images = n.images;
     ctx.sidecars = n.sidecars;
     return n;
@@ -186,7 +195,9 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
   const content = parsed.object;
   const root = new THREE.Group();
   root.add(content);
-  const zUp = parsed.zUp ?? format.up === 'z';
+  const fileUp: Up = (parsed.zUp ?? format.up === 'z') ? '+z' : '+y';
+  let up = chosen ?? fileUp;
+  if (!chosen && !TRUSTED_UP.has(ext) && !hasBones(content)) up = guessUp(samplePoints(content), fileUp);
 
   hideFileLights(content);
   const materials = await prepareMaterials(content, textures, {
@@ -197,6 +208,7 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
     notes,
   });
 
+  const unit = parsed.unit ?? format.unit ?? null;
   return {
     root,
     content,
@@ -204,11 +216,23 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
     materials,
     textures,
     bytes: ctx.bytes,
-    unit: parsed.unit ?? format.unit ?? null,
-    zUp,
+    unit,
+    fileUnit: unit,
+    showIn: null,
+    up,
+    upOrigin: chosen ? 'manual' : up === fileUp ? 'file' : 'auto',
     meta: parsed.meta ?? [],
     notes,
   };
+}
+
+/** Yönü biçimin kuralıyla kesin olan ya da yönün anlam taşımadığı dosyalarda tahmin yapılmaz. */
+const TRUSTED_UP = new Set(['glb', 'gltf', 'vrm', 'usdz', 'usd', 'usda', 'usdc', 'ifc', 'step', 'stp', 'iges', 'igs', 'brep', '3dm', '3mf', 'amf', 'gcode', 'bvh', 'vox', 'pdb', 'md2', 'md3', 'md5mesh', 'pcd', 'xyz', 'kmz']);
+
+function hasBones(root: THREE.Object3D) {
+  let found = false;
+  root.traverse((o) => (found ||= (o as THREE.Bone).isBone === true));
+  return found;
 }
 
 function hasContent(p: Parsed) {
@@ -321,7 +345,7 @@ const parsers: Record<string, Parser> = {
   },
 
   '3dm': async (c) => {
-    const loader = new Rhino3dmLoader(c.manager).setLibraryPath('/libs/');
+    const loader = new Rhino3dmLoader(c.manager).setLibraryPath(appUrl('libs/'));
     try {
       return { object: await loader.parseAsync(c.buffer) };
     } finally {
@@ -423,14 +447,14 @@ function viaWorker(c: Ctx, scan: Promise<{ sidecars: string[] }>): Promise<Parse
         resolve({ object, clips, unit: m.unit, meta: m.meta, links: m.links });
       }, reject);
     };
-    worker.postMessage({ url: c.url, base: c.base, name: c.name, ext: c.ext } satisfies ParseRequest);
+    worker.postMessage({ url: c.url, base: c.base, name: c.name, ext: c.ext, web: webBase() } satisfies ParseRequest);
     void scan.then((n) => worker.postMessage({ sidecars: n.sidecars }));
   });
 }
 
 function convert<T>(c: Ctx, engine: string): Promise<T> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker('/workers/convert.js');
+    const worker = new Worker(appUrl('workers/convert.js'));
     const done = (fn: () => void) => {
       worker.terminate(); // wasm belleği geri verilsin.
       c.signal?.removeEventListener('abort', abort);

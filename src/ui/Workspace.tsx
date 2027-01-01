@@ -1,24 +1,30 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Pause, Play, Repeat, TriangleAlert } from 'lucide-react';
-import { activeSession, attachViewer, currentMaterial, ensurePlaylist, reload, setSettings, step, touch, useStore, viewer } from '../store.ts';
-import { Viewer, type Rect, type ViewPreset } from '../three/viewer.ts';
+import type * as THREE from 'three';
+import { ArrowRight, ChevronLeft, ChevronRight, Pause, Play, Repeat, TriangleAlert, X } from 'lucide-react';
+import { activeSession, attachViewer, closePeek, currentMaterial, ensurePlaylist, reload, setSettings, step, useStore, viewer } from '../store.ts';
+import { togglePlay } from '../actions.ts';
+import { moves, Viewer, type Rect, type ViewPreset } from '../three/viewer.ts';
 import { SLOTS, type StdMaterial } from '../three/materials.ts';
 import { clock, dimensions, fill, short } from '../format.ts';
+import { isWeb } from '../platform.ts';
 import type { UvReport } from '../three/uvView.ts';
+import { IconButton } from './bits.tsx';
+import { Dock } from './Dock.tsx';
 import { Inspector } from './Inspector.tsx';
-import { Toolbar } from './Toolbar.tsx';
+import { cachedThumb } from './thumbs.ts';
+import { Compare, CompareStrip, MeasureLabels, MeasureStrip, SectionStrip } from './Tools.tsx';
 
 const rectIn = (el: Element, parent: DOMRect): Rect => {
   const r = el.getBoundingClientRect();
   return { x: r.x - parent.x, y: r.y - parent.y, width: r.width, height: r.height };
 };
 
-export function Workspace({ hidden }: { hidden: boolean }) {
+export function Workspace({ hidden, peek }: { hidden: boolean; peek: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const surface = useRef<HTMLDivElement>(null);
-  const uvOpen = useStore((s) => s.uvOpen);
-  const panel = useStore((s) => s.settings.panel);
+  const uvOpen = useStore((s) => s.uvOpen) && !peek;
+  const panel = useStore((s) => s.settings.panel) && !peek;
 
   useLayoutEffect(() => {
     if (!viewer) attachViewer(new Viewer(canvas.current!, surface.current!, useStore.getState().settings));
@@ -39,27 +45,27 @@ export function Workspace({ hidden }: { hidden: boolean }) {
   }, [uvOpen, hidden]);
 
   return (
-    <div className="workspace" hidden={hidden}>
-      <Toolbar />
-      <div className="workspace-body">
-        <div className="stage" ref={stage}>
-          <canvas ref={canvas} />
-          {uvOpen && <UvPane />}
-          <div className="scene">
-            <div className="surface" ref={surface} />
-            <Overlays />
-          </div>
+    <div className={`workspace ${peek ? 'peek' : ''}`} hidden={hidden} role={peek ? 'dialog' : undefined} aria-label={peek ? 'Hızlı bakış' : undefined}>
+      <div className="stage" ref={stage}>
+        <canvas ref={canvas} />
+        {uvOpen && <UvPane />}
+        <div className="scene">
+          <div className="surface" ref={surface} />
+          <Overlays peek={peek} />
         </div>
-        {panel && <Inspector />}
       </div>
+      {panel && <Inspector />}
     </div>
   );
 }
 
 const PHASES = { read: 'Dosya okunuyor', parse: 'Model çözümleniyor', textures: 'Texture’lar yükleniyor', gpu: 'Görüntü hazırlanıyor' };
 
-function Overlays() {
+function Overlays({ peek }: { peek: boolean }) {
   const tab = useStore((s) => s.tabs.find((t) => t.id === s.active));
+  const measuring = useStore((s) => s.measuring);
+  const section = useStore((s) => s.section);
+  const comparing = useStore((s) => s.compare);
   useStore((s) => s.tick);
   const session = activeSession();
 
@@ -70,13 +76,16 @@ function Overlays() {
   if (!tab) return null;
   const ready = session && tab.status === 'ready';
   const s = ready ? session.stats : undefined;
-  const dims = s && dimensions(s.size, session!.model.unit);
-  const index = tab.playlist?.findIndex((p) => p.toLowerCase() === tab.path.toLowerCase()) ?? -1;
+  const dims = s && dimensions(s.size, session!.model);
+  const thumb = !ready && tab.status !== 'error' ? cachedThumb(tab.path)?.url : undefined;
+  // Dosyada kayıtlı ama hiçbir şeyi kıpırdatmayan tek animasyon için çubuk gösterilmez.
+  const animated = ready && (session.model.clips.length > 1 || session.model.clips.some(moves));
 
   return (
     <>
       {!ready && tab.status !== 'error' && (
-        <div className="status" role="status">
+        <div className={`status ${thumb ? 'with-thumb' : ''}`} role="status">
+          {thumb && <img src={thumb} alt="" />}
           <div className="spinner" />
           <strong>{tab.name}</strong>
           <span>{tab.phase ? PHASES[tab.phase] : 'Sırada bekliyor'}…</span>
@@ -89,11 +98,14 @@ function Overlays() {
           <span>{tab.error}</span>
           <div className="actions">
             <button type="button" className="btn solid" onClick={() => reload(tab.id)}>Yeniden dene</button>
-            <button type="button" className="btn solid" onClick={() => window.api.reveal(tab.path)}>Klasörde göster</button>
+            {!isWeb && <button type="button" className="btn solid" onClick={() => window.api.reveal(tab.path)}>Klasörde göster</button>}
           </div>
         </div>
       )}
-      {s && dims && (
+      {peek && <PeekBar name={tab.name} />}
+      {comparing && <Compare />}
+      {ready && (measuring || !session.measures.empty) && <MeasureLabels session={session} />}
+      {s && dims && !comparing && (
         <div className="hud">
           {s.triangles > 0 && <span><b>{short(s.triangles)}</b> üçgen</span>}
           {s.points > 0 && <span><b>{short(s.points)}</b> nokta</span>}
@@ -102,16 +114,26 @@ function Overlays() {
       )}
       {ready && <Gizmo />}
       <div className="bottom">
-        {tab.playlist && tab.playlist.length > 1 && (
-          <div className="pager">
-            <button type="button" onClick={() => step(-1)} title="Önceki model (Page Up)" aria-label="Önceki model"><ChevronLeft size={16} aria-hidden /></button>
-            <span>{index + 1} / {tab.playlist.length}</span>
-            <button type="button" onClick={() => step(1)} title="Sonraki model (Page Down)" aria-label="Sonraki model"><ChevronRight size={16} aria-hidden /></button>
-          </div>
-        )}
-        {ready && session.model.clips.length > 0 && <AnimationBar key={session.scene.uuid} />}
+        {animated && !peek && <AnimationBar key={session.scene.uuid} />}
+        {ready && measuring && <MeasureStrip session={session} />}
+        {ready && section && <SectionStrip session={session} />}
+        {comparing && <CompareStrip />}
+        {!peek && <Dock />}
       </div>
     </>
+  );
+}
+
+/** Hızlı bakışın başlığı ve düğmeleri. */
+function PeekBar({ name }: { name: string }) {
+  return (
+    <div className="peek-bar">
+      <strong>{name}</strong>
+      <IconButton icon={ChevronLeft} label="Önceki model (←)" onClick={() => step(-1)} />
+      <IconButton icon={ChevronRight} label="Sonraki model (→)" onClick={() => step(1)} />
+      <button type="button" className="btn primary" title="Sekmede aç (Enter)" onClick={() => closePeek(true)}>Aç <ArrowRight size={14} aria-hidden /></button>
+      <IconButton icon={X} label="Kapat (Boşluk)" onClick={() => closePeek(false)} />
+    </div>
   );
 }
 
@@ -129,7 +151,7 @@ function Gizmo() {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     if (!viewer) return;
-    viewer.events.camera = (q) => {
+    const turn = ({ quaternion: q }: THREE.Camera) => {
       const svg = ref.current;
       if (!svg) return;
       const { x, y, z, w } = q;
@@ -151,8 +173,9 @@ function Gizmo() {
       }
       nodes.sort((a, b) => depth.get(a)! - depth.get(b)!).forEach((n, i) => svg.children[i] !== n && svg.appendChild(n));
     };
+    viewer.onDraw.add(turn);
     viewer.invalidate();
-    return () => void (viewer!.events.camera = undefined);
+    return () => void viewer!.onDraw.delete(turn);
   }, []);
   return (
     <svg className="gizmo" ref={ref} viewBox="-38 -38 76 76" aria-label="Yön göstergesi">
@@ -258,16 +281,6 @@ function AnimationBar() {
       </button>
     </div>
   );
-}
-
-export function togglePlay() {
-  const s = activeSession();
-  if (!s?.action) return;
-  if (!s.playing && s.action.time >= s.model.clips[s.clip].duration) s.seek(0);
-  s.action.paused = false;
-  s.playing = !s.playing;
-  viewer?.invalidate(); // Çizim döngüsünü uyandırır.
-  touch();
 }
 
 const percent = (v: number) => `%${(v * 100).toLocaleString('tr-TR', { maximumFractionDigits: v < 0.1 ? 1 : 0 })}`;

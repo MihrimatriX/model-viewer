@@ -1,17 +1,21 @@
 import { useEffect, useState } from 'react';
+import { focusLibrarySearch, hideSelected, MODES, openPalette, toggleMeasuring, togglePlay, toggleSection } from '../actions.ts';
 import {
-  activate, activeSession, closeTab, cycleTab, openPaths, reopenClosed, restore, selectObject, setSettings, step, touch, useStore, viewer,
+  activate, activeSession, closePeek, closeTab, compareWith, cycleTab, openPaths, peeking, reopenClosed, restore, selectObject, setMeasuring, setSection, setSettings, step, useStore, viewer,
 } from '../store.ts';
 import { ContextMenu } from './bits.tsx';
+import { ExportDialog } from './ExportDialog.tsx';
 import { Library } from './Library.tsx';
+import { Palette } from './Palette.tsx';
 import { TitleBar } from './TitleBar.tsx';
-import { MODES } from './Toolbar.tsx';
-import { togglePlay, Workspace } from './Workspace.tsx';
+import { Workspace } from './Workspace.tsx';
 
 export function App() {
   const ready = useStore((s) => s.ready);
   const active = useStore((s) => s.active);
+  const peek = useStore(peeking);
   const theme = useStore((s) => s.settings.theme);
+  const exporting = useStore((s) => s.exporting);
 
   useEffect(() => {
     void restore().then(() => {
@@ -19,7 +23,11 @@ export function App() {
       window.api.ready();
     });
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onPeekKey, true);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onPeekKey, true);
+    };
   }, []);
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -29,8 +37,11 @@ export function App() {
   return (
     <>
       <TitleBar />
-      <Library hidden={!!active} />
-      <Workspace hidden={!active} />
+      <Library hidden={!!active && !peek} />
+      {peek && <div className="peek-back" onClick={() => closePeek(false)} />}
+      <Workspace hidden={!active} peek={peek} />
+      <Palette />
+      {exporting && <ExportDialog />}
       <DropZone />
       <Toasts />
       <ContextMenu />
@@ -44,8 +55,20 @@ const NUMPAD_VIEWS: Record<string, ['front' | 'right' | 'top', 'back' | 'left' |
   Numpad7: ['top', 'bottom'],
 };
 
+/** Hızlı bakışta odak arkadaki kartta kalır; tuşlar karta varmadan burada karşılanır. */
+function onPeekKey(e: KeyboardEvent) {
+  const s = useStore.getState();
+  if (!peeking(s) || s.palette || s.exporting || e.ctrlKey || e.altKey) return;
+  const act = { ArrowRight: () => step(1), ArrowDown: () => step(1), ArrowLeft: () => step(-1), ArrowUp: () => step(-1), Enter: () => closePeek(true), Escape: () => closePeek(false), ' ': () => closePeek(false) }[e.key];
+  if (!act) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!e.repeat) void act();
+}
+
 function onKey(e: KeyboardEvent) {
-  const { active, settings: o, uvOpen, tabs } = useStore.getState();
+  const state = useStore.getState();
+  const { active, settings: o, uvOpen, tabs, measuring, section, compare } = state;
   const el = e.target as HTMLElement;
   const k = e.key.toLowerCase();
   const run = (fn: () => unknown) => {
@@ -53,21 +76,20 @@ function onKey(e: KeyboardEvent) {
     fn();
   };
 
+  if (state.exporting) return; // Pencere açıkken model değişmesin.
   if (e.ctrlKey && !e.code.startsWith('Numpad')) {
-    if (k === 'o') run(async () => openPaths(await window.api.pickModels()));
+    if (k === 'k') run(() => useStore.setState((s) => ({ palette: s.palette ? null : 'all' })));
+    else if (k === 'e') run(() => activeSession() && useStore.setState({ exporting: true }));
+    else if (k === 'o') run(async () => openPaths(await window.api.pickModels()));
     else if (k === 'w') run(() => active && closeTab(active));
     else if (k === 't' && e.shiftKey) run(reopenClosed);
     else if (k === 'tab') run(() => cycleTab(e.shiftKey ? -1 : 1));
     else if (k === 'home') run(() => activate(null));
-    else if (k === 'f') {
-      run(() => {
-        if (active) activate(null);
-        setTimeout(() => document.getElementById('library-search')?.focus());
-      });
-    } else if (/^[1-9]$/.test(k) && tabs[+k - 1]) run(() => activate(tabs[+k - 1].id));
+    else if (k === 'f') run(focusLibrarySearch);
+    else if (/^[1-9]$/.test(k) && tabs[+k - 1]) run(() => activate(tabs[+k - 1].id));
     return;
   }
-  if (!active || e.altKey || el.matches('input:not([type=range]):not([type=checkbox]), textarea, select')) return;
+  if (!active || e.altKey || state.palette || el.matches('input:not([type=range]):not([type=checkbox]), textarea, select')) return;
 
   if (e.code.startsWith('Numpad')) {
     const pair = NUMPAD_VIEWS[e.code];
@@ -91,23 +113,22 @@ function onKey(e: KeyboardEvent) {
     i: () => setSettings({ panel: !o.panel }),
     f: () => viewer?.fit(),
     u: () => useStore.setState({ uvOpen: !uvOpen }),
+    m: toggleMeasuring,
+    c: () => (!e.shiftKey ? toggleSection() : compare ? compareWith(null) : openPalette('compare')),
+    backspace: () => {
+      if (!measuring) return;
+      activeSession()?.measures.undo();
+      viewer?.events.measure?.();
+      viewer?.invalidate();
+    },
     h: hideSelected,
     pageup: () => step(-1),
     pagedown: () => step(1),
-    escape: () => selectObject(null),
+    // Esc en son açılan aracı kapatır, araç yoksa seçimi bırakır.
+    escape: () => (measuring ? setMeasuring(false) : section ? setSection(null) : compare ? compareWith(null) : selectObject(null)),
   };
   if (actions[k]) run(actions[k]);
   else if (k === ' ' && !el.matches('button, [role=tab], [role=button]')) run(togglePlay);
-}
-
-function hideSelected() {
-  const s = activeSession();
-  if (!s?.selected) return;
-  s.selected.visible = false;
-  s.edited = true;
-  selectObject(null);
-  viewer?.invalidateScene();
-  touch();
 }
 
 function DropZone() {
@@ -135,7 +156,10 @@ function DropZone() {
       e.preventDefault();
       depth = 0;
       setOver(null);
-      const paths = [...(e.dataTransfer?.files ?? [])].map((f) => window.api.pathForFile(f)).filter(Boolean);
+      const data = e.dataTransfer;
+      if (!data?.types.includes('Files')) return;
+      if (window.api.pathsFromDrop) return void window.api.pathsFromDrop(data).then(openPaths);
+      const paths = [...data.files].map((f) => window.api.pathForFile(f)).filter(Boolean);
       if (paths.length) void openPaths(paths);
     };
     window.addEventListener('dragenter', enter);

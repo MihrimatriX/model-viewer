@@ -24,11 +24,13 @@ contextBridge.exposeInMainWorld('api', {
   pickImage: (near) => ipcRenderer.invoke('dialog:image', near),
 
   saveImage: (bytes, name) => ipcRenderer.invoke('image:save', bytes, name),
+  saveModel: (bytes, near, name) => ipcRenderer.invoke('model:save', bytes, near, name),
   copyImage: (bytes) => ipcRenderer.send('image:copy', bytes),
   copyText: (text) => ipcRenderer.send('text:copy', text),
 
   requestThumb: (file) => ipcRenderer.invoke('thumb:request', file),
   cancelThumb: (p) => ipcRenderer.send('thumb:cancel', p),
+  holdThumbs: (on) => ipcRenderer.send('thumb:hold', on),
   onThumb: on('thumb:done'),
 
   setTheme: (dark) => ipcRenderer.send('window:theme', dark),

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import type { LucideIcon } from 'lucide-react';
 import { fill } from '../format.ts';
+import { isWeb } from '../platform.ts';
 
 export function IconButton(props: { icon: LucideIcon; label: string; active?: boolean; disabled?: boolean; onClick?: () => void; text?: string; className?: string }) {
   const { icon: Icon, label, active, disabled, onClick, text, className = '' } = props;
@@ -33,7 +34,8 @@ export function Segmented<T extends string>(props: { value: T; options: { id: T;
   );
 }
 
-export function Popover({ trigger, children, label, align = 'end' }: { trigger: (open: boolean, toggle: () => void) => ReactNode; children: ReactNode; label: string; align?: 'start' | 'end' }) {
+/** Alttaki çubukta yukarı, üstteki satırlarda aşağı açılır. */
+export function Popover({ trigger, children, label, align = 'end', up }: { trigger: (open: boolean, toggle: () => void) => ReactNode; children: ReactNode | ((close: () => void) => ReactNode); label: string; align?: 'start' | 'end' | 'center'; up?: boolean }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -55,11 +57,20 @@ export function Popover({ trigger, children, label, align = 'end' }: { trigger: 
     <div className="popover-anchor" ref={ref}>
       {trigger(open, () => setOpen(!open))}
       {open && (
-        <div className={`popover ${align}`} role="dialog" aria-label={label}>
-          {children}
+        <div className={`popover ${align} ${up ? 'up' : ''}`} role="dialog" aria-label={label}>
+          {typeof children === 'function' ? children(() => setOpen(false)) : children}
         </div>
       )}
     </div>
+  );
+}
+
+export function Check({ label, hint, checked, disabled, onChange }: { label: string; hint?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="check" aria-disabled={disabled}>
+      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+      {label} {hint && <kbd>{hint}</kbd>}
+    </label>
   );
 }
 
@@ -89,6 +100,13 @@ export interface MenuItem {
   run: () => void;
   danger?: boolean;
 }
+/** Dosyanın diskteki yeriyle ilgili satırlar; tarayıcı bu bilgiyi vermez. */
+export const placeItems = (path: string): MenuItem[] =>
+  isWeb ? [] : [
+    { label: 'Klasörde göster', run: () => window.api.reveal(path) },
+    { label: 'Dosya yolunu kopyala', run: () => window.api.copyText(path) },
+  ];
+
 const useMenu = create<{ at: { x: number; y: number } | null; items: MenuItem[] }>(() => ({ at: null, items: [] }));
 
 export function openMenu(e: React.MouseEvent, items: MenuItem[]) {

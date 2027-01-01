@@ -1,9 +1,13 @@
 import { create } from 'zustand';
 import type * as THREE from 'three';
-import { Session, Viewer, type ViewSettings } from './three/viewer.ts';
+import { Session, Viewer, type Section, type ViewSettings } from './three/viewer.ts';
 import { assignTexture, type MaterialEntry, type StdMaterial } from './three/materials.ts';
 import { baseName, matchTextures, parseTextureName, type Kind, type Slot } from './three/textureMatch.ts';
-import type { Phase } from './three/load.ts';
+import type { LoadedModel, Phase } from './three/load.ts';
+import type { Unit } from './format.ts';
+import type { Up } from './three/orient.ts';
+import { isNarrow, isWeb } from './platform.ts';
+import { cleanTag, groupKey, idOf, plainFile, toggleTag, type Collection, type Group, type Tags } from './library.ts';
 
 export interface Tab {
   id: string;
@@ -16,13 +20,21 @@ export interface Tab {
   error?: string;
   /** Önceki / sonraki ile gezilen liste. */
   playlist?: string[];
+  /** Hızlı bakış: sekme çubuğunda görünmez, kapanınca iz bırakmaz. */
+  peek?: boolean;
 }
 
 export interface Recent extends FileInfo {
   opened: number;
 }
 
-export type Source = { kind: 'recent' } | { kind: 'favorites' } | { kind: 'folder'; root: string; dir: string };
+/** Kullanıcının bir dosya için belirlediği ölçek: bir model biriminin metre karşılığı ve gösterim birimi. */
+export interface Scale {
+  unit: number;
+  showIn: Unit | null;
+}
+
+export type Source = { kind: 'recent' } | { kind: 'favorites' } | { kind: 'collection'; id: string } | { kind: 'tag'; tag: string } | { kind: 'folder'; root: string; dir: string };
 export type PanelTab = 'info' | 'scene' | 'materials';
 
 export interface Toast {
@@ -35,6 +47,8 @@ interface AppSettings extends ViewSettings {
   theme: 'dark' | 'light';
   panel: boolean;
   cardSize: number;
+  /** Aynı modelin biçimleri tek kartta toplanır. */
+  grouped: boolean;
 }
 
 interface State {
@@ -50,19 +64,39 @@ interface State {
   /** Three.js nesneleri yerinde değişir; arayüz bu sayaçla yenilenir. */
   tick: number;
   time: number;
+  /** Ölçüm noktaları değişti. */
+  measured: number;
 
   folders: string[];
   recents: Recent[];
   favorites: FileInfo[];
-  scans: Record<string, { files: FileInfo[]; scanning: boolean }>;
+  /** `locked`: tarayıcı klasörü okumak için yeniden izin istiyor (yalnızca web). */
+  scans: Record<string, { files: FileInfo[]; scanning: boolean; locked?: boolean }>;
   source: Source;
+  /** Kullanıcının seçtiği yukarı ekseni, dosya yoluna göre. */
+  orient: Record<string, Up>;
+  scales: Record<string, Scale>;
+  /** Çok biçimli modelin kartında gösterilecek dosya, grup anahtarına göre. */
+  covers: Record<string, string>;
+  tags: Tags;
+  collections: Collection[];
+
+  measuring: boolean;
+  section: Section | null;
+  /** Etkin modelin yanında gösterilen sekme. */
+  compare: string | null;
+  /** Karşılaştırmada modeller gerçek boyutlarıyla durur. */
+  trueScale: boolean;
+  /** Ctrl+K araması; 'compare' karşılaştırılacak modeli seçtirir. */
+  palette: 'all' | 'compare' | null;
+  exporting: boolean;
   toasts: Toast[];
 }
 
 export const defaultSettings: AppSettings = {
-  mode: 'textured', channel: 'map', uvChannel: 0, wire: false, grid: true, shadow: true, skeleton: false, bounds: false,
+  mode: 'textured', channel: 'map', uvChannel: 0, wire: false, grid: false, shadow: true, reflect: true, skeleton: false, bounds: false,
   env: 'studio', envRotation: 0, exposure: 1, backdrop: 'auto', ortho: false, autoRotate: false,
-  theme: 'dark', panel: true, cardSize: 176,
+  theme: 'dark', panel: !isNarrow, cardSize: 196, grouped: true,
 };
 
 export const useStore = create<State>(() => ({
@@ -77,11 +111,23 @@ export const useStore = create<State>(() => ({
   selected: null,
   tick: 0,
   time: 0,
+  measured: 0,
   folders: [],
   recents: [],
   favorites: [],
   scans: {},
   source: { kind: 'recent' },
+  orient: {},
+  scales: {},
+  covers: {},
+  tags: {},
+  collections: [],
+  measuring: false,
+  section: null,
+  compare: null,
+  trueScale: false,
+  palette: null,
+  exporting: false,
   toasts: [],
 }));
 
@@ -93,7 +139,7 @@ export let viewer: Viewer | null = null;
 const sessions = new Map<string, Session>();
 const closed: string[] = [];
 /** Arka plan sekmelerinin toplam belleği bunu aşarsa en uzun süredir bakılmayan boşaltılır. */
-const MEMORY_BUDGET = 3e9;
+const MEMORY_BUDGET = Math.min(3e9, ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) * 4e8);
 const MAX_BACKGROUND = 8;
 const MAX_RECENTS = 300;
 
@@ -103,6 +149,7 @@ export const touch = () => set((s) => ({ tick: s.tick + 1 }));
 
 export function attachViewer(v: Viewer) {
   viewer = v;
+  v.events.measure = () => set((s) => ({ measured: s.measured + 1 }));
   v.events.select = (o) => selectObject(o);
   // Zaman göstergesi saniyede 30 kez yenilenir; 164 Hz ekranda arayüzü her karede çalıştırmaya değmez.
   let shown = 0;
@@ -129,19 +176,27 @@ export function toast(text: string, level: Toast['level'] = 'info') {
 
 // --- Kalıcılık -----------------------------------------------------------------
 
+/** Uygulama kapanınca saklananlar (açık sekmeler ayrıca yazılır). */
+const SAVED = ['settings', 'folders', 'recents', 'favorites', 'source', 'orient', 'scales', 'covers', 'tags', 'collections'] as const;
+
 export async function restore() {
-  const saved = (await window.api.loadState()) as Partial<{
-    settings: AppSettings; folders: string[]; recents: Recent[]; favorites: FileInfo[]; tabs: string[]; source: Source;
-  }>;
+  const saved = (await window.api.loadState()) as Partial<Pick<State, (typeof SAVED)[number]> & { tabs: string[] }>;
   const settings = { ...defaultSettings, ...saved.settings, autoRotate: false };
   const folders = saved.folders ?? [];
-  const source = saved.source?.kind === 'folder' && !folders.includes(saved.source.root) ? undefined : saved.source;
+  const from = saved.source;
+  const gone = (from?.kind === 'folder' && !folders.includes(from.root)) || (from?.kind === 'collection' && !saved.collections?.some((c) => c.id === from.id));
+  const source = gone ? undefined : from;
   set({
     ready: true,
     settings,
     folders,
     recents: saved.recents ?? [],
     favorites: saved.favorites ?? [],
+    orient: saved.orient ?? {},
+    scales: saved.scales ?? {},
+    covers: saved.covers ?? {},
+    tags: saved.tags ?? {},
+    collections: saved.collections ?? [],
     tabs: (saved.tabs ?? []).map((p) => makeTab(p)),
     source: source ?? (folders[0] && !saved.recents?.length ? { kind: 'folder', root: folders[0], dir: '' } : { kind: 'recent' }),
   });
@@ -149,11 +204,15 @@ export async function restore() {
   let timer = 0;
   const persist = () => {
     const s = get();
-    const { folders, recents, favorites, settings, source } = s;
-    window.api.saveState({ folders, recents, favorites, settings, source, tabs: s.tabs.map((t) => t.path) });
+    window.api.saveState({ ...Object.fromEntries(SAVED.map((k) => [k, s[k]])), tabs: s.tabs.filter((t) => !t.peek).map((t) => t.path) });
   };
+  let held = false;
+  useStore.subscribe((s) => {
+    const wait = s.tabs.some((t) => t.id === s.active && (t.status === 'queued' || t.status === 'loading'));
+    if (wait !== held) window.api.holdThumbs((held = wait));
+  });
   useStore.subscribe((s, p) => {
-    if (s.tabs === p.tabs && s.folders === p.folders && s.recents === p.recents && s.favorites === p.favorites && s.settings === p.settings && s.source === p.source) return;
+    if (s.tabs === p.tabs && SAVED.every((k) => s[k] === p[k])) return;
     clearTimeout(timer);
     timer = window.setTimeout(persist, 400);
   });
@@ -182,20 +241,21 @@ const patchTab = (id: string, patch: Partial<Tab>) => set((s) => ({ tabs: s.tabs
 
 export interface OpenOptions {
   background?: boolean;
+  peek?: boolean;
   playlist?: string[];
 }
 
 /** Dosyaları sekmelerde açar; zaten açık olanın sekmesine geçer. */
-export function openFiles(files: FileInfo[], { background, playlist }: OpenOptions = {}) {
+export function openFiles(files: FileInfo[], { background, playlist, peek }: OpenOptions = {}) {
   if (!files.length) return;
-  const { tabs } = get();
-  const byPath = new Map(tabs.map((t) => [t.path.toLowerCase(), t]));
+  if (!background) closePeek(false);
+  const byPath = new Map(get().tabs.map((t) => [t.path.toLowerCase(), t]));
   const fresh: Tab[] = [];
   let first: string | null = null;
   for (const f of files) {
     let t = byPath.get(f.path.toLowerCase());
     if (!t) {
-      t = { ...makeTab(f.path, f.size), playlist };
+      t = { ...makeTab(f.path, f.size), playlist, peek };
       byPath.set(f.path.toLowerCase(), t);
       fresh.push(t);
     }
@@ -203,8 +263,8 @@ export function openFiles(files: FileInfo[], { background, playlist }: OpenOptio
   }
   // Çok sayıda dosya bırakıldığında ilk 8'i hazırlanır, kalanı sekmesine geçilince yüklenir.
   fresh.slice(0, MAX_BACKGROUND).forEach((t) => (t.status = 'queued'));
-  set({ tabs: [...tabs, ...fresh] });
-  remember(files);
+  set((s) => ({ tabs: [...s.tabs, ...fresh] }));
+  if (!peek) remember(files);
   if (background) pump();
   else activate(first);
 }
@@ -219,6 +279,7 @@ function remember(files: FileInfo[]) {
 export async function openPaths(paths: string[]) {
   const { models, folders, images, unknown } = await window.api.classify(paths);
   if (models.length) openFiles(models);
+  if (isWeb && images.length) reloadUntextured(models); // Açık model bu kez görselleriyle birlikte bırakıldı.
   for (const f of folders) await addFolder(f);
   if (images.length && !models.length) await dropTextures(images);
   if (unknown.length && !models.length && !folders.length && !images.length) {
@@ -227,9 +288,28 @@ export async function openPaths(paths: string[]) {
   }
 }
 
+/** Yeni yazılan dosyayı açar; aynı dosya zaten açıksa sekmesi yeni haliyle yenilenir. */
+export async function openSaved(path: string) {
+  const old = get().tabs.find((t) => idOf(t.path) === idOf(path));
+  await openPaths([path]);
+  if (old) reload(old.id);
+}
+
+function reloadUntextured(models: FileInfo[]) {
+  const paths = new Set(models.map((m) => idOf(m.path)));
+  for (const t of get().tabs) if (paths.has(idOf(t.path)) && sessions.get(t.id)?.model.textures.missing.size) reload(t.id);
+}
+
 export function activate(id: string | null) {
-  const tab = get().tabs.find((t) => t.id === id);
-  set({ active: tab ? id : null, selected: null, uvMaterial: null, time: 0 });
+  const before = get();
+  const tab = before.tabs.find((t) => t.id === id);
+  const same = before.active === id;
+  set({ active: tab ? id : null, selected: null, uvMaterial: null, time: 0, ...(same ? {} : { section: null, compare: null }) });
+  if (!same) {
+    setMeasuring(false);
+    viewer?.setCompare(null);
+  }
+  if (!same && before.tabs.some((t) => t.id === before.active && t.peek)) closeTab(before.active!);
   const session = sessionOf(id);
   if (session) set({ selected: session.selected, time: session.action?.time ?? 0 });
   if (session && tab) void show(tab.id, session);
@@ -249,6 +329,81 @@ async function show(id: string, session: Session) {
   if (sessions.get(id) === session) patchTab(id, { status: 'ready', phase: undefined });
 }
 
+/** Kütüphaneden ayrılmadan modele bakar; boşluk tuşuyla açılıp kapanır. */
+export function peekFile(file: FileInfo, playlist: string[]) {
+  const known = get().tabs.find((t) => t.path.toLowerCase() === file.path.toLowerCase());
+  if (known) return activate(known.id);
+  openFiles([file], { playlist, peek: true });
+}
+
+export const peeking = (s: State) => s.tabs.find((t) => t.id === s.active)?.peek === true;
+
+/** Hızlı bakışı kapatır ya da (`keep`) kalıcı sekmeye çevirir. */
+export function closePeek(keep: boolean) {
+  const s = get();
+  const tab = s.tabs.find((t) => t.peek);
+  if (!tab) return;
+  if (!keep) return closeTab(tab.id);
+  patchTab(tab.id, { peek: false });
+  void window.api.describe([tab.path]).then(([f]) => f && remember([f]));
+}
+
+/** Etkin modelin yanına ikinci bir model koyar. */
+export function compareWith(target: FileInfo | string | null) {
+  const { active } = get();
+  if (!target) {
+    set({ compare: null });
+    viewer?.setCompare(null);
+    return;
+  }
+  let tab = typeof target === 'string' ? get().tabs.find((t) => t.id === target) : get().tabs.find((t) => t.path.toLowerCase() === target.path.toLowerCase());
+  if (!tab && typeof target !== 'string') {
+    openFiles([target], { background: true });
+    tab = get().tabs.find((t) => t.path.toLowerCase() === target.path.toLowerCase());
+  }
+  if (!tab || tab.id === active) return;
+  if (!active) {
+    activate(tab.id);
+    return toast('Karşılaştırmak için ikinci bir model seç.');
+  }
+  setSection(null);
+  set({ compare: tab.id });
+  const session = sessions.get(tab.id);
+  if (session) return void showCompare(tab.id, session);
+  viewer?.setCompare(null);
+  if (tab.status !== 'loading') patchTab(tab.id, { status: 'queued' });
+  pump();
+}
+
+/** Kütüphanede seçilen iki modeli yan yana açar. */
+export function comparePair(a: FileInfo, b: FileInfo) {
+  openFiles([a]);
+  compareWith(b);
+}
+
+async function showCompare(id: string, session: Session) {
+  used.delete(id);
+  used.add(id);
+  await viewer?.setCompare(session);
+  touch();
+}
+
+export function setMeasuring(on: boolean) {
+  set({ measuring: on });
+  viewer?.setMeasuring(on);
+}
+
+export function setSection(section: Section | null) {
+  if (section && get().compare) compareWith(null);
+  set({ section });
+  viewer?.setSection(section);
+}
+
+export function setTrueScale(on: boolean) {
+  set({ trueScale: on });
+  viewer?.setTrueScale(on);
+}
+
 /** Süren yüklemeler: sekme → iptal. Arka planda tek dosya çözülür; açık sekme onu beklemeden başlar. */
 const jobs = new Map<string, AbortController>();
 /** Sekmelerin bakılma sırası, en son bakılan sonda. */
@@ -259,7 +414,7 @@ const views = new Map<string, Pick<Session, 'position' | 'target' | 'orthoZoom' 
 function pump() {
   if (!viewer) return;
   const { tabs, active } = get();
-  const own = tabs.find((t) => t.id === active && t.status === 'queued');
+  const own = tabs.find((t) => t.id === active && t.status === 'queued') ?? tabs.find((t) => t.id === get().compare && t.status === 'queued');
   const next = own ?? tabs.find((t) => t.status === 'queued');
   if (!next || jobs.size >= (own ? 2 : 1)) return;
   void loadTab(next).finally(() => {
@@ -274,7 +429,9 @@ async function loadTab({ id, path }: Tab) {
   const { signal } = job;
   patchTab(id, { status: 'loading', phase: 'read', error: undefined });
   try {
-    const model = await viewer!.load(path, { signal, onPhase: (phase) => !signal.aborted && patchTab(id, { phase }) });
+    if (window.api.unlock && !(await window.api.unlock(path))) throw new Error('Tarayıcı bu dosyayı okumak için izin istiyor. “Yeniden dene”ye basıp izin ver; olmazsa dosyayı ya da klasörünü yeniden ekle.');
+    const model = await viewer!.load(path, { signal, up: get().orient[idOf(path)], onPhase: (phase) => !signal.aborted && patchTab(id, { phase }) });
+    applyScale(model, get().scales[idOf(path)]);
     const session = new Session(model);
     if (signal.aborted) return session.dispose();
     sessions.set(id, session);
@@ -287,11 +444,14 @@ async function loadTab({ id, path }: Tab) {
     patchTab(id, { size: model.bytes });
     if (get().active === id) await show(id, session);
     else patchTab(id, { status: 'ready', phase: undefined });
+    if (get().compare === id) await showCompare(id, session);
     trim();
     // Adından eşleştirilen texture'lar arkadan gelir; rapor bitince güncellenir.
     void model.textures.settled().then(() => {
       session.refreshReport();
       touch();
+      // Tarayıcı, tek açılan dosyanın yanındakileri gösteremez.
+      if (isWeb && model.textures.missing.size && !get().folders.some((f) => path.startsWith(`${f}\\`))) toast('Texture’ları görmek için modeli görselleriyle birlikte ya da klasörüyle bırak.');
     });
   } catch (e) {
     if (signal.aborted) return;
@@ -318,7 +478,7 @@ function trim() {
   for (const id of order) {
     if (total <= MEMORY_BUDGET) return;
     const s = sessions.get(id)!;
-    if (id === active || s.edited) continue;
+    if (id === active || id === get().compare || s.edited) continue;
     total -= s.bytes;
     sessions.delete(id);
     if (s.framed) views.set(id, { position: s.position, target: s.target, orthoZoom: s.orthoZoom, orthoHeight: s.orthoHeight });
@@ -331,13 +491,15 @@ export function closeTab(id: string) {
   const { tabs, active } = get();
   const i = tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
-  closed.push(tabs[i].path);
+  if (!tabs[i].peek) closed.push(tabs[i].path);
   cancel(id);
+  if (get().compare === id) compareWith(null);
   const rest = tabs.filter((t) => t.id !== id);
   const session = sessions.get(id);
   sessions.delete(id);
   set({ tabs: rest });
-  if (active === id) activate(rest[Math.min(i, rest.length - 1)]?.id ?? null);
+  // Hızlı bakış kapanınca kütüphanede kalınır.
+  if (active === id) activate(tabs[i].peek ? null : (rest[Math.min(i, rest.length - 1)]?.id ?? null));
   if (session) viewer?.disposeSession(session);
   pump();
 }
@@ -366,8 +528,8 @@ function swap(id: string, path: string) {
   cancel(id);
   const session = sessions.get(id);
   sessions.delete(id);
-  const { playlist } = get().tabs.find((t) => t.id === id)!;
-  patchTab(id, { ...makeTab(path), id, playlist, status: 'queued', error: undefined });
+  const { playlist, peek } = get().tabs.find((t) => t.id === id)!;
+  patchTab(id, { ...makeTab(path), id, playlist, peek, status: 'queued', error: undefined });
   if (get().active === id) activate(id);
   if (session) viewer?.disposeSession(session);
 }
@@ -383,13 +545,56 @@ export async function step(delta: number) {
   if (other) return activate(other.id);
   swap(tab.id, path);
   const [info] = await window.api.describe([path]);
-  if (info) remember([info]);
+  if (info && !tab.peek) remember([info]);
+}
+
+/** Aynı sekmede modelin başka bir biçimini açar. */
+export async function switchFormat(path: string) {
+  const { active, tabs } = get();
+  const tab = tabs.find((t) => t.id === active);
+  if (!tab || tab.path.toLowerCase() === path.toLowerCase()) return;
+  const other = tabs.find((t) => t.id !== tab.id && t.path.toLowerCase() === path.toLowerCase());
+  if (other) return activate(other.id);
+  swap(tab.id, path);
+  const [info] = await window.api.describe([path]);
+  if (info && !tab.peek) remember([info]);
 }
 
 export async function ensurePlaylist(id: string) {
   const tab = get().tabs.find((t) => t.id === id);
   if (!tab || tab.playlist) return;
   patchTab(id, { playlist: await window.api.siblings(tab.path) });
+}
+
+export function setUp(up: Up | null) {
+  const s = activeSession();
+  const tab = get().tabs.find((t) => t.id === get().active);
+  if (!s || !tab) return;
+  const { [idOf(tab.path)]: _old, ...rest } = get().orient;
+  set({ orient: up ? { ...rest, [idOf(tab.path)]: up } : rest });
+  if (!up) return reload(tab.id); // Otomatik yöne dönüş: dosya yeniden değerlendirilir.
+  set({ section: null });
+  s.setUp(up);
+  viewer?.rebuildGround();
+  viewer?.view('home');
+  touch();
+}
+
+function applyScale(model: LoadedModel, scale?: Scale | null) {
+  model.unit = scale?.unit ?? model.fileUnit;
+  model.showIn = scale?.showIn ?? null;
+}
+
+/** Etkin modelin ölçeğini değiştirir; null dosyadaki ölçüye döner. Köşeler değil birim değişir: dosyaya dokunulmaz. */
+export function setScale(scale: Scale | null) {
+  const s = activeSession();
+  const tab = get().tabs.find((t) => t.id === get().active);
+  if (!s || !tab) return;
+  const { [idOf(tab.path)]: _old, ...rest } = get().scales;
+  set({ scales: scale ? { ...rest, [idOf(tab.path)]: scale } : rest });
+  applyScale(s.model, scale);
+  viewer?.rescaled();
+  touch();
 }
 
 // --- Seçim ve malzemeler ---------------------------------------------------------
@@ -477,15 +682,112 @@ export async function rescan(root: string) {
   set((s) => ({ scans: { ...s.scans, [root]: { files: s.scans[root]?.files ?? [], scanning: true } } }));
   const files = await window.api.scanFolder(root);
   if (!get().folders.includes(root)) return;
-  set((s) => ({ scans: { ...s.scans, [root]: { files, scanning: false } } }));
+  set((s) => ({ scans: { ...s.scans, [root]: { files: files ?? [], scanning: false, locked: !files } } }));
 }
 
-export function toggleFavorite(f: FileInfo) {
+/** İzin bekleyen klasörleri tek tıklamayla açar. */
+export async function unlockFolders() {
+  const locked = get().folders.filter((f) => get().scans[f]?.locked);
+  for (const f of locked) if (await window.api.unlock?.(f)) await rescan(f);
+}
+
+/** Modelin biçimlerinden biri bile favoriyse hepsi çıkarılır; değilse karttaki dosya eklenir. */
+export function toggleFavorite(f: FileInfo, variants: FileInfo[] = [f]) {
   set((s) => {
-    const has = s.favorites.some((x) => x.path === f.path);
-    const { path, name, ext, size, mtime } = f;
-    return { favorites: has ? s.favorites.filter((x) => x.path !== f.path) : [{ path, name, ext, size, mtime }, ...s.favorites] };
+    const own = new Set(variants.map((v) => v.path));
+    const rest = s.favorites.filter((x) => !own.has(x.path));
+    return { favorites: rest.length < s.favorites.length ? rest : [plainFile(f), ...s.favorites] };
   });
+}
+
+export function setCover(group: Group, f: FileInfo) {
+  set((s) => ({ covers: { ...s.covers, [group.key]: idOf(f.path) } }));
+}
+
+export function tagFiles(files: FileInfo[], raw: string) {
+  const tag = cleanTag(raw);
+  if (tag && files.length) set((s) => ({ tags: toggleTag(s.tags, files.map((f) => f.path), tag) }));
+}
+
+/** Etiketi her dosyadan kaldırır ya da (`to`) yeniden adlandırır. */
+export function renameTag(tag: string, to = '') {
+  const next = cleanTag(to);
+  set((s) => {
+    const tags: Tags = {};
+    for (const [id, list] of Object.entries(s.tags)) {
+      const own = [...new Set(list.map((t) => (t === tag ? next : t)).filter(Boolean))];
+      if (own.length) tags[id] = own;
+    }
+    const shown = s.source.kind === 'tag' && s.source.tag === tag;
+    return { tags, source: shown ? (next ? { kind: 'tag', tag: next } : { kind: 'recent' }) : s.source };
+  });
+}
+
+export function createCollection(name: string, files: FileInfo[] = []): string {
+  const id = crypto.randomUUID();
+  set((s) => ({ collections: [...s.collections, { id, name: name.trim() || 'Yeni koleksiyon', files: files.map(plainFile) }] }));
+  return id;
+}
+
+export function patchCollection(id: string, patch: Partial<Collection>) {
+  set((s) => ({ collections: s.collections.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+}
+
+export function removeCollection(id: string) {
+  set((s) => ({
+    collections: s.collections.filter((c) => c.id !== id),
+    source: s.source.kind === 'collection' && s.source.id === id ? { kind: 'recent' } : s.source,
+  }));
+}
+
+export function addToCollection(id: string, files: FileInfo[]) {
+  const c = get().collections.find((x) => x.id === id);
+  if (!c) return;
+  const known = new Set(c.files.map((f) => idOf(f.path)));
+  const fresh = files.filter((f) => !known.has(idOf(f.path))).map(plainFile);
+  if (fresh.length) patchCollection(id, { files: [...c.files, ...fresh] });
+  toast(fresh.length ? `“${c.name}” koleksiyonuna eklendi` : `Zaten “${c.name}” koleksiyonunda`);
+}
+
+export function removeFromCollection(id: string, files: FileInfo[]) {
+  const gone = new Set(files.map((f) => idOf(f.path)));
+  const c = get().collections.find((x) => x.id === id);
+  if (c) patchCollection(id, { files: c.files.filter((f) => !gone.has(idOf(f.path))) });
+}
+
+/** Bilinen bütün dosyalar: arşiv klasörleri, son açılanlar, favoriler, koleksiyonlar. */
+let indexOf: { from: unknown[]; files: FileInfo[] } | null = null;
+export function allFiles(): FileInfo[] {
+  const s = get();
+  const from = [s.scans, s.recents, s.favorites, s.collections];
+  if (indexOf && from.every((x, i) => x === indexOf!.from[i])) return indexOf.files;
+  const seen = new Map<string, FileInfo>();
+  const add = (list: FileInfo[]) => {
+    for (const f of list) if (!seen.has(idOf(f.path))) seen.set(idOf(f.path), f);
+  };
+  for (const x of Object.values(s.scans)) add(x.files);
+  add(s.recents);
+  add(s.favorites);
+  for (const c of s.collections) add(c.files);
+  indexOf = { from, files: [...seen.values()] };
+  return indexOf.files;
+}
+
+/** Açık dosyanın, arşivde bulunan biçimleri (kendisi dahil). */
+let variants: { from: FileInfo[]; map: Map<string, FileInfo[]> } | null = null;
+export function formatsOf(tab: Tab): FileInfo[] {
+  const files = allFiles();
+  if (variants?.from !== files) {
+    const map = new Map<string, FileInfo[]>();
+    for (const f of files) {
+      const k = groupKey(f);
+      const list = map.get(k);
+      if (list) list.push(f);
+      else map.set(k, [f]);
+    }
+    variants = { from: files, map };
+  }
+  return variants.map.get(groupKey({ path: tab.path, name: tab.name, ext: tab.ext, size: tab.size, mtime: 0 })) ?? [];
 }
 
 export const forgetRecent = (path: string) => set((s) => ({ recents: s.recents.filter((r) => r.path !== path) }));

@@ -1,11 +1,18 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ChevronRight, Clock, FileBox, Folder, FolderPlus, Moon, RefreshCw, Search, Star, Sun } from 'lucide-react';
+import { Check as CheckIcon, Eye, FileBox, FolderPlus, Layers, Menu, RefreshCw, Search, Star, Tag as TagIcon, X } from 'lucide-react';
 import {
-  addFolder, forgetRecent, openFiles, openPaths, removeFolder, rescan, setSettings, toggleFavorite, useStore, type Recent, type Source,
+  addToCollection, allFiles, comparePair, createCollection, forgetRecent, openFiles, openPaths, peekFile, peeking, removeFromCollection, rescan, setCover, setSettings, toast,
+  toggleFavorite, unlockFolders, useStore, type Recent, type Source,
 } from '../store.ts';
+import { groupFiles, idOf, searcher, singles, type Group } from '../library.ts';
 import { ago, bytes, fill, leaf, num, parentDir, short } from '../format.ts';
+import { forgetsFolders, isTouch, isWeb } from '../platform.ts';
 import { formats } from '../three/load.ts';
-import { IconButton, openMenu } from './bits.tsx';
+import { SPIN } from '../thumb/spin.ts';
+import { IconButton, openMenu, placeItems, Popover, type MenuItem } from './bits.tsx';
+import { join, pickFolders, Sidebar, startDrag } from './Sidebar.tsx';
+import { TagDot, TagEditor } from './Tags.tsx';
+import { useThumb } from './thumbs.ts';
 
 type Sort = 'name' | 'new' | 'size';
 const EMPTY: FileInfo[] = [];
@@ -24,83 +31,110 @@ function sorted(list: FileInfo[], by: Sort): FileInfo[] {
   return (known[by] ??= [...list].sort(ORDER[by]));
 }
 
-const haystacks = new WeakMap<FileInfo, string>();
-function haystack(f: FileInfo): string {
-  let h = haystacks.get(f);
-  if (h === undefined) haystacks.set(f, (h = f.path.toLocaleLowerCase('tr')));
-  return h;
-}
-
 let favoriteList: FileInfo[] | null = null;
 let favoritePaths = new Set<string>();
-function isFavorite(list: FileInfo[], path: string) {
+function isFavorite(list: FileInfo[], files: FileInfo[]) {
   if (list !== favoriteList) {
     favoriteList = list;
     favoritePaths = new Set(list.map((f) => f.path));
   }
-  return favoritePaths.has(path);
+  return files.some((f) => favoritePaths.has(f.path));
 }
 
-const join = (root: string, dir: string) => `${root.replace(/\\+$/, '')}\\${dir}`;
-const pickFolders = async () => {
-  for (const f of await window.api.pickFolders()) await addFolder(f);
-};
+const stem = (f: FileInfo) => f.name.replace(/\.[^.]+$/, '');
+function useSourceFiles(source: Source): FileInfo[] {
+  const recents = useStore((s) => s.recents);
+  const favorites = useStore((s) => s.favorites);
+  const collections = useStore((s) => s.collections);
+  const tags = useStore((s) => s.tags);
+  const scans = useStore((s) => s.scans);
+  const scan = source.kind === 'folder' ? scans[source.root]?.files : undefined;
+  // Etikette dosyalar her yerden toplanır; diğer kaynaklar taramalar değişince yeniden kurulmasın.
+  const everywhere = source.kind === 'tag' ? scans : null;
+  return useMemo(() => {
+    if (source.kind === 'recent') return recents;
+    if (source.kind === 'favorites') return favorites;
+    if (source.kind === 'collection') return collections.find((c) => c.id === source.id)?.files ?? EMPTY;
+    if (source.kind === 'tag') return allFiles().filter((f) => tags[idOf(f.path)]?.includes(source.tag));
+    const all = scan ?? EMPTY;
+    const prefix = source.dir ? `${join(source.root, source.dir)}\\` : '';
+    return prefix ? all.filter((f) => f.path.startsWith(prefix)) : all;
+  }, [source, recents, favorites, scan, everywhere, source.kind === 'collection' && collections, source.kind === 'tag' && tags]);
+}
 
 export function Library({ hidden }: { hidden: boolean }) {
   const source = useStore((s) => s.source);
-  const recents = useStore((s) => s.recents);
-  const favorites = useStore((s) => s.favorites);
-  const scan = useStore((s) => (source.kind === 'folder' ? s.scans[source.root] : undefined));
-  const folders = useStore((s) => s.folders);
-  const size = useStore((s) => s.settings.cardSize);
+  const scanning = useStore((s) => source.kind === 'folder' && !!s.scans[source.root]?.scanning);
+  const locked = useStore((s) => source.kind === 'folder' && !!s.scans[source.root]?.locked);
+  const nothingYet = useStore((s) => !s.folders.length && !s.recents.length && !s.favorites.length && !s.collections.length);
+  const collection = useStore((s) => (source.kind === 'collection' ? s.collections.find((c) => c.id === source.id)?.name : undefined));
+  const { cardSize: size, grouped } = useStore((s) => s.settings);
+  const covers = useStore((s) => s.covers);
+  const tags = useStore((s) => s.tags);
   const [query, setQuery] = useState('');
   const [exts, setExts] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<Sort>('name');
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [nav, setNav] = useState(false); // Dar ekranda kenar çubuğu üste açılır.
 
-  const base: FileInfo[] = useMemo(() => {
-    if (source.kind === 'recent') return recents;
-    if (source.kind === 'favorites') return favorites;
-    const all = scan?.files ?? EMPTY;
-    const prefix = source.dir ? `${join(source.root, source.dir)}\\` : '';
-    return prefix ? all.filter((f) => f.path.startsWith(prefix)) : all;
-  }, [source, recents, favorites, scan?.files]);
-
+  const base = useSourceFiles(source);
   const extCounts = useMemo(() => {
     const m = new Map<string, number>();
     for (const f of base) m.set(f.ext, (m.get(f.ext) ?? 0) + 1);
     return [...m].sort((a, b) => b[1] - a[1]);
   }, [base]);
 
-  useEffect(() => setExts(new Set()), [source]);
+  useEffect(() => {
+    setExts(new Set());
+    setPicked(new Set());
+    setNav(false);
+  }, [source]);
 
-  const files = useMemo(() => {
-    const words = query.toLocaleLowerCase('tr').split(/\s+/).filter(Boolean);
-    const all = source.kind === 'recent' ? base : sorted(base, sort); // Son açılanlarda en yeni üstte kalır.
-    if (!words.length && !exts.size) return all;
-    return all.filter((f) => (!exts.size || exts.has(f.ext)) && words.every((w) => haystack(f).includes(w)));
-  }, [base, query, exts, sort, source.kind]);
+  const all = useMemo(() => {
+    const list = source.kind === 'recent' ? base : sorted(base, sort); // Son açılanlarda en yeni üstte kalır.
+    return grouped ? groupFiles(list, covers, source.kind === 'recent') : singles(list);
+  }, [base, sort, grouped, covers, source.kind]);
+  const groups = useMemo(() => {
+    const match = searcher(query, tags);
+    if (!match && !exts.size) return all;
+    const out: Group[] = [];
+    for (const g of all) {
+      // Biçim süzülürken kartta o biçim gösterilir.
+      const main = exts.size ? g.files.find((f) => exts.has(f.ext)) : g.main;
+      if (main && (!match || g.files.some(match))) out.push(main === g.main ? g : { ...g, main });
+    }
+    return out;
+  }, [all, query, exts, tags]);
+  const fileCount = useMemo(() => groups.reduce((n, g) => n + g.files.length, 0), [groups]);
 
-  const nothingYet = !folders.length && !recents.length && !favorites.length;
-  const title = source.kind === 'recent' ? 'Son açılanlar' : source.kind === 'favorites' ? 'Favoriler' : leaf(source.dir || source.root);
+  const title = { recent: 'Son açılanlar', favorites: 'Favoriler', collection: collection ?? '', tag: source.kind === 'tag' ? source.tag : '', folder: source.kind === 'folder' ? leaf(source.dir || source.root) : '' }[source.kind];
+  const selection = useMemo(() => groups.filter((g) => picked.has(g.key)), [groups, picked]);
 
   return (
-    <div className="library" hidden={hidden}>
+    <div className={`library ${nav ? 'nav-open' : ''}`} hidden={hidden}>
       <Sidebar source={source} />
+      <div className="nav-back" onClick={() => setNav(false)} />
       <main>
+        <LockedNote />
         {nothingYet ? (
           <Welcome />
         ) : (
           <>
             <div className="lib-head">
+              <IconButton icon={Menu} label="Klasörler ve koleksiyonlar" className="nav-button" active={nav} onClick={() => setNav(!nav)} />
+              {source.kind === 'tag' && <TagDot tag={source.tag} />}
               <h1>{title}</h1>
-              <span className="count">{scan?.scanning && !base.length ? 'Taranıyor…' : `${num(files.length)} model`}</span>
+              <span className="count">
+                {scanning && !base.length ? 'Taranıyor…' : locked ? 'İzin bekliyor' : `${num(groups.length)} model`}
+                {fileCount > groups.length && ` · ${num(fileCount)} dosya`}
+              </span>
               {source.kind === 'folder' && (
-                <IconButton icon={RefreshCw} label="Klasörü yeniden tara" className={scan?.scanning ? 'spinning' : ''} onClick={() => rescan(source.root)} />
+                <IconButton icon={RefreshCw} label="Klasörü yeniden tara" className={scanning ? 'spinning' : ''} onClick={() => rescan(source.root)} />
               )}
               <span className="grow" />
               <label className="search">
                 <Search size={14} aria-hidden />
-                <input id="library-search" type="search" placeholder="Ad ya da klasör ara" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Model ara" />
+                <input id="library-search" type="search" placeholder="Ad, klasör ya da #etiket ara" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Model ara" />
               </label>
               {source.kind !== 'recent' && (
                 <select aria-label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
@@ -109,7 +143,8 @@ export function Library({ hidden }: { hidden: boolean }) {
                   <option value="size">En büyük</option>
                 </select>
               )}
-              <input className="size" type="range" aria-label="Küçük resim boyutu" title="Küçük resim boyutu" min={120} max={300} step={4} value={size} style={fill(size, 120, 300)} onChange={(e) => setSettings({ cardSize: +e.target.value })} />
+              <IconButton icon={Layers} label="Aynı modelin biçimlerini tek kartta topla" active={grouped} onClick={() => setSettings({ grouped: !grouped })} />
+              <input className="size" type="range" aria-label="Kart boyutu" title="Kart boyutu" min={150} max={380} step={2} value={size} style={fill(size, 150, 380)} onChange={(e) => setSettings({ cardSize: +e.target.value })} />
             </div>
             {extCounts.length > 1 && (
               <div className="chips" role="group" aria-label="Biçime göre süz">
@@ -129,10 +164,33 @@ export function Library({ hidden }: { hidden: boolean }) {
                 ))}
               </div>
             )}
-            <Grid resetKey={`${JSON.stringify(source)}|${query}|${[...exts]}|${sort}`} files={files} source={source} size={size} scanning={!!scan?.scanning} searching={!!query || exts.size > 0} />
+            <Grid
+              resetKey={`${JSON.stringify(source)}|${query}|${[...exts]}|${sort}|${grouped}`}
+              groups={groups}
+              source={source}
+              size={Math.max(150, size)}
+              scanning={scanning || locked}
+              searching={!!query || exts.size > 0}
+              picked={picked}
+              setPicked={setPicked}
+              hidden={hidden}
+            />
+            {selection.length > 0 && <SelectionBar selection={selection} source={source} clear={() => setPicked(new Set())} />}
           </>
         )}
       </main>
+    </div>
+  );
+}
+
+/** Tarayıcı, eklenmiş klasörleri yeni oturumda yeniden onaylatır. */
+function LockedNote() {
+  const locked = useStore((s) => s.folders.filter((f) => s.scans[f]?.locked).join(', '));
+  if (!locked) return null;
+  return (
+    <div className="lib-note" role="status">
+      <span>Tarayıcı <b>{locked}</b> klasörünü okumak için yeniden izin istiyor.</span>
+      <button type="button" className="btn primary" onClick={() => void unlockFolders()}>İzin ver</button>
     </div>
   );
 }
@@ -141,20 +199,36 @@ function emptyText(source: Source, searching: boolean) {
   if (searching) return 'Aramana uyan model yok.';
   if (source.kind === 'favorites') return 'Bir modelin yıldızına basınca burada görünür.';
   if (source.kind === 'recent') return 'Açtığın modeller burada listelenir.';
+  if (source.kind === 'collection') return 'Bu koleksiyon boş. Kartları soldaki adına sürükle ya da seçip “Koleksiyona ekle” de.';
+  if (source.kind === 'tag') return 'Bu etiketi taşıyan model yok.';
   return 'Bu klasörde desteklenen model yok.';
 }
 
-const GAP = 14;
+// --- Izgara --------------------------------------------------------------------------
+
+const GAP = 16;
 const PADDING = 40;
 const OVERSCAN = 2;
+/** Kartın görselinin altındaki yazı alanı; adın iki satırı sığar. CSS'teki .card-text ile aynı. */
+const TEXT = 92;
+
+interface GridProps {
+  groups: Group[];
+  source: Source;
+  size: number;
+  scanning: boolean;
+  searching: boolean;
+  resetKey: string;
+  picked: Set<string>;
+  setPicked: (s: Set<string>) => void;
+  hidden: boolean;
+}
 
 /** Yalnızca ekrandaki satırlar (ve birkaç fazlası) kurulur; liste uzunluğu kaydırma hızını etkilemez. */
-function Grid({ files, source, size, scanning, searching, resetKey }: { files: FileInfo[]; source: Source; size: number; scanning: boolean; searching: boolean; resetKey: string }) {
+function Grid({ groups, source, size, scanning, searching, resetKey, picked, setPicked, hidden }: GridProps) {
   const scroller = useRef<HTMLDivElement>(null);
-  const grid = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ width: 0, height: 0 });
   const [top, setTop] = useState(0);
-  const [text, setText] = useState(66); // Kartın küçük resim altındaki yazı yüksekliği; ilk karttan ölçülür.
 
   useLayoutEffect(() => {
     const el = scroller.current!;
@@ -167,9 +241,11 @@ function Grid({ files, source, size, scanning, searching, resetKey }: { files: F
     return () => ro.disconnect();
   }, []);
 
+  // Telefonda kart boyu ne olursa olsun yan yana iki kart sığar.
+  if (view.width < 500) size = Math.min(size, (view.width - GAP) / 2);
   const columns = Math.max(1, Math.floor((view.width + GAP) / (size + GAP)));
-  const row = (view.width - GAP * (columns - 1)) / columns + text + GAP;
-  const rows = Math.ceil(files.length / columns);
+  const row = ((view.width - GAP * (columns - 1)) / columns) * 0.75 + TEXT + GAP;
+  const rows = Math.ceil(groups.length / columns);
   const from = Math.max(0, Math.min(Math.floor(top / row), rows - 1) - OVERSCAN);
   const to = Math.min(rows, Math.ceil((top + view.height) / row) + OVERSCAN);
 
@@ -177,18 +253,66 @@ function Grid({ files, source, size, scanning, searching, resetKey }: { files: F
     scroller.current!.scrollTop = 0;
     setTop(0);
   }, [resetKey]);
-  useLayoutEffect(() => {
-    const card = grid.current?.firstElementChild as HTMLElement | null;
-    if (card?.offsetWidth) setText(card.offsetHeight - card.offsetWidth);
-  }, [view.width, size, files.length > 0]);
 
-  const latest = useRef(files);
-  latest.current = files;
-  const playlist = useCallback(() => latest.current.map((f) => f.path), []);
+  const live = useRef({ groups, picked, last: -1 });
+  Object.assign(live.current, { groups, picked });
+  const playlist = useCallback(() => live.current.groups.map((g) => g.main.path), []);
+  const pick = useCallback((index: number, range: boolean) => {
+    const { groups, picked, last } = live.current;
+    const next = new Set(picked);
+    if (range && last >= 0) for (let i = Math.min(last, index); i <= Math.max(last, index); i++) next.add(groups[i].key);
+    else if (!next.delete(groups[index].key)) next.add(groups[index].key);
+    live.current.last = index;
+    setPicked(next);
+  }, [setPicked]);
+
+  /** Seçili bir kart sürüklenince bütün seçim taşınır. */
+  const carried = useCallback((index: number) => {
+    const { groups, picked } = live.current;
+    return (picked.has(groups[index].key) ? groups.filter((g) => picked.has(g.key)) : [groups[index]]).flatMap((g) => g.files);
+  }, []);
+
+  /** Ok tuşlarıyla gezerken ekran dışındaki kart önce kaydırılıp kurulur, sonra odaklanır. */
+  const focus = (index: number) => {
+    const el = scroller.current!;
+    const i = Math.max(0, Math.min(groups.length - 1, index));
+    const y = Math.floor(i / columns) * row;
+    if (y < el.scrollTop) el.scrollTop = y;
+    else if (y + row > el.scrollTop + el.clientHeight) el.scrollTop = y + row - el.clientHeight + 24;
+    requestAnimationFrame(() => requestAnimationFrame(() => el.querySelector<HTMLElement>(`[data-index="${i}"]`)?.focus({ preventScroll: true })));
+  };
+
+  useEffect(() => {
+    if (hidden) return;
+    const key = (e: KeyboardEvent) => {
+      const s = useStore.getState();
+      const el = e.target as HTMLElement;
+      if (s.palette || peeking(s) || el.matches('input, textarea, select') || document.querySelector('.menu, .popover')) return;
+      const card = el.closest<HTMLElement>('.card');
+      const at = card ? +card.dataset.index! : -1;
+      const run = (fn: () => void) => {
+        e.preventDefault();
+        fn();
+      };
+      if (e.key === ' ' && (el === card || !el.closest('button, [role=tab]'))) {
+        // Üstteki katman kapanınca fare olayı gelmeyebilir; kartı tarayıcının kendi :hover bilgisi söyler.
+        const under = scroller.current?.querySelector<HTMLElement>('.card:hover');
+        const g = live.current.groups[under ? +under.dataset.index! : at];
+        if (g) run(() => peekFile(g.main, playlist()));
+      } else if (e.ctrlKey && e.key.toLowerCase() === 'a') run(() => setPicked(new Set(live.current.groups.map((g) => g.key))));
+      else if (e.key === 'Escape' && live.current.picked.size) run(() => setPicked(new Set()));
+      else if (e.key.startsWith('Arrow') && !e.ctrlKey && !e.altKey && live.current.groups.length) {
+        const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: columns, ArrowUp: -columns }[e.key]!;
+        run(() => focus(at < 0 ? Math.floor(top / row) * columns : at + step));
+      }
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
 
   return (
     <div
-      className="grid-scroll"
+      className={`grid-scroll ${picked.size ? 'picking' : ''}`}
       ref={scroller}
       onScroll={(e) => {
         // Satır değişmedikçe yeniden çizmeye gerek yok.
@@ -196,11 +320,13 @@ function Grid({ files, source, size, scanning, searching, resetKey }: { files: F
         if (next !== top) setTop(next);
       }}
     >
-      {!files.length && !scanning && <p className="empty">{emptyText(source, searching)}</p>}
+      {!groups.length && !scanning && <p className="empty">{emptyText(source, searching)}</p>}
       {view.width > 0 && (
         <div style={{ height: Math.max(0, rows * row - GAP) }}>
-          <div className="grid" ref={grid} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, transform: `translateY(${from * row}px)` }}>
-            {files.slice(from * columns, to * columns).map((f) => <Card key={f.path} file={f} recent={source.kind === 'recent'} playlist={playlist} />)}
+          <div className="grid" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, transform: `translateY(${from * row}px)` }}>
+            {groups.slice(from * columns, to * columns).map((g, i) => (
+              <Card key={g.key} index={from * columns + i} group={g} source={source} picked={picked.has(g.key)} picking={picked.size > 0} pick={pick} playlist={playlist} carried={carried} />
+            ))}
           </div>
         </div>
       )}
@@ -208,206 +334,232 @@ function Grid({ files, source, size, scanning, searching, resetKey }: { files: F
   );
 }
 
-const thumbCache = new Map<string, ThumbRecord>();
-const waiting = new Map<string, (r: ThumbRecord) => void>();
-window.api.onThumb((path, record) => {
-  thumbCache.set(path, record);
-  waiting.get(path)?.(record);
-});
+// --- Kart ------------------------------------------------------------------------------
 
-function useThumb(file: FileInfo) {
-  const [record, setRecord] = useState<ThumbRecord | undefined>(() => thumbCache.get(file.path));
-  useEffect(() => {
-    if (record) return;
-    let asked = false;
-    waiting.set(file.path, setRecord);
-    // Hızlı kaydırırken geçilen kartlar için istek gönderilmez.
-    const timer = setTimeout(() => {
-      asked = true;
-      void window.api.requestThumb(file).then((r) => {
-        if (r.pending) return;
-        thumbCache.set(file.path, r);
-        setRecord(r);
-      });
-    }, 70);
-    return () => {
-      clearTimeout(timer);
-      if (waiting.get(file.path) === setRecord) waiting.delete(file.path);
-      if (asked) window.api.cancelThumb(file.path); // Ekrandan çıkan sıradan düşer: önce bakılan hazırlansın.
-    };
-  }, [file.path, record]);
-  return record;
+interface CardProps {
+  index: number;
+  group: Group;
+  source: Source;
+  picked: boolean;
+  /** Seçim sürüyor: karta tıklamak açmaz, seçer. */
+  picking: boolean;
+  pick: (index: number, range: boolean) => void;
+  playlist: () => string[];
+  carried: (index: number) => FileInfo[];
 }
 
-const Card = memo(function Card({ file, recent, playlist }: { file: FileInfo; recent: boolean; playlist: () => string[] }) {
+const NO_TAGS: string[] = [];
+const MAX_FORMATS = 4;
+
+const Card = memo(function Card({ index, group, source, picked, picking, pick, playlist, carried }: CardProps) {
+  const { main: file, files } = group;
   const thumb = useThumb(file);
-  const favorite = useStore((s) => isFavorite(s.favorites, file.path));
-  const open = (background = false) => openFiles([file], { background, playlist: playlist() });
+  const favorite = useStore((s) => isFavorite(s.favorites, files));
+  const tags = useStore((s) => s.tags[idOf(file.path)] ?? NO_TAGS);
+  const [hover, setHover] = useState(false);
+  const recent = source.kind === 'recent';
+  const open = (f = file, background = false) => openFiles([f], { background, playlist: playlist() });
+
+  const enter = useRef(0);
+  const leave = () => {
+    clearTimeout(enter.current);
+    enter.current = 0;
+    setHover(false);
+  };
+  useEffect(() => leave, []);
+
+  const menu = (e: React.MouseEvent) => {
+    const items: MenuItem[] = [
+      { label: 'Aç', run: () => open() },
+      { label: 'Hızlı bak (Boşluk)', run: () => peekFile(file, playlist()) },
+      { label: 'Arka planda aç', run: () => open(file, true) },
+      ...files.filter((f) => f !== file).map((f) => ({ label: `Kartta ${f.ext.toUpperCase()} göster`, run: () => setCover(group, f) })),
+      { label: favorite ? 'Favorilerden çıkar' : 'Favorilere ekle', run: () => toggleFavorite(file, files) },
+      { label: 'Seç', run: () => pick(index, false) },
+      ...placeItems(file.path),
+      ...(source.kind === 'collection' ? [{ label: 'Koleksiyondan çıkar', run: () => removeFromCollection(source.id, files) }] : []),
+      ...(recent ? [{ label: 'Listeden kaldır', run: () => files.forEach((f) => forgetRecent(f.path)) }] : []),
+    ];
+    openMenu(e, items);
+  };
+
   return (
     <div
-      className="card"
+      className={`card ${picked ? 'picked' : ''}`}
       role="button"
       tabIndex={0}
+      data-index={index}
       title={file.path}
-      onClick={(e) => open(e.ctrlKey)}
-      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(e.ctrlKey)}
+      draggable
+      onDragStart={(e) => startDrag(e, carried(index))}
+      onPointerMove={() => {
+        if (enter.current) return;
+        enter.current = window.setTimeout(() => setHover(true), 140); // Üstünden geçerken başlamasın.
+      }}
+      onPointerLeave={leave}
+      onClick={(e) => {
+        if (e.shiftKey || (picking && !e.ctrlKey)) pick(index, e.shiftKey);
+        else open(file, e.ctrlKey);
+      }}
+      onKeyDown={(e) => e.key === 'Enter' && e.target === e.currentTarget && open(file, e.ctrlKey)}
       onMouseDown={(e) => e.button === 1 && e.preventDefault()}
-      onAuxClick={(e) => e.button === 1 && open(true)}
-      onContextMenu={(e) =>
-        openMenu(e, [
-          { label: 'Aç', run: () => open() },
-          { label: 'Arka planda aç', run: () => open(true) },
-          { label: favorite ? 'Favorilerden çıkar' : 'Favorilere ekle', run: () => toggleFavorite(file) },
-          { label: 'Klasörde göster', run: () => window.api.reveal(file.path) },
-          { label: 'Dosya yolunu kopyala', run: () => window.api.copyText(file.path) },
-          ...(recent ? [{ label: 'Listeden kaldır', run: () => forgetRecent(file.path) }] : []),
-        ])
-      }
+      onAuxClick={(e) => e.button === 1 && open(file, true)}
+      onContextMenu={menu}
     >
       <div className={`thumb ${thumb ? '' : 'loading'}`}>
         {thumb?.url ? <img src={thumb.url} alt="" draggable={false} /> : thumb && <FileBox size={30} strokeWidth={1.1} aria-hidden />}
         {thumb?.error && <small>{thumb.error === 'large' ? 'Büyük dosya, açınca görünür' : 'Önizleme yok'}</small>}
+        {hover && thumb?.spin && <Turntable src={thumb.spin} />}
       </div>
+      <button
+        type="button"
+        className="pick"
+        role="checkbox"
+        aria-checked={picked}
+        aria-label={`${stem(file)} modelini seç`}
+        onClick={(e) => {
+          e.stopPropagation();
+          pick(index, e.shiftKey);
+        }}
+      >
+        <CheckIcon size={14} strokeWidth={3} aria-hidden />
+      </button>
       <button
         type="button"
         className={`star ${favorite ? 'on' : ''}`}
         aria-label={favorite ? 'Favorilerden çıkar' : 'Favorilere ekle'}
         onClick={(e) => {
           e.stopPropagation();
-          toggleFavorite(file);
+          toggleFavorite(file, files);
         }}
       >
         <Star size={15} aria-hidden />
       </button>
+      <button
+        type="button"
+        className="peek-button"
+        title="Açmadan bak (Boşluk)"
+        onClick={(e) => {
+          e.stopPropagation();
+          peekFile(file, playlist());
+        }}
+      >
+        <Eye size={14} aria-hidden /> Hızlı bak
+      </button>
       <div className="card-text">
-        <strong>{file.name.replace(/\.[^.]+$/, '')}</strong>
-        <span>
-          <span className="ext">{file.ext}</span>
-          {bytes(file.size)}
-          {!!thumb?.triangles && ` · ${short(thumb.triangles)} üçgen`}
+        <strong>{stem(file)}</strong>
+        <span className="meta">
+          {files.length > 1 ? (
+            files.slice(0, files.length > MAX_FORMATS ? MAX_FORMATS - 1 : MAX_FORMATS).map((f) => (
+              <button
+                key={f.path}
+                type="button"
+                className={`ext ${f === file ? 'on' : ''}`}
+                title={`${f.name} · ${bytes(f.size)}`}
+                aria-label={`${f.ext.toUpperCase()} dosyasını aç`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  open(f, e.ctrlKey);
+                }}
+              >
+                {f.ext}
+              </button>
+            ))
+          ) : (
+            <span className="ext">{file.ext}</span>
+          )}
+          {files.length > MAX_FORMATS && <small title={files.slice(MAX_FORMATS - 1).map((f) => f.ext).join(', ')}>+{files.length - MAX_FORMATS + 1}</small>}
+          <span>{thumb?.triangles ? `${short(thumb.triangles)} üçgen` : bytes(file.size)}</span>
         </span>
-        <small>{recent ? ago((file as Recent).opened) : parentDir(file.path)}</small>
+        {tags.length ? (
+          <small className="card-tags">{tags.map((t) => <span key={t}><TagDot tag={t} />{t}</span>)}</small>
+        ) : (
+          <small>{recent ? ago((file as Recent).opened) : parentDir(file.path)}</small>
+        )}
       </div>
     </div>
   );
 });
 
-// --- Kenar çubuğu --------------------------------------------------------------------
-
-interface Node {
-  name: string;
-  dir: string;
-  count: number;
-  children: Node[];
+/** Hazır kareleri sırayla göstererek modeli kartın üstünde döndürür. */
+function Turntable({ src }: { src: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const still = ref.current!.previousElementSibling as HTMLElement;
+    let timer = 0;
+    let gone = false;
+    const img = new Image();
+    img.src = src;
+    void img.decode().then(() => {
+      const el = ref.current;
+      if (gone || !el) return;
+      el.style.backgroundImage = `url(${src})`;
+      let k = 0;
+      timer = window.setInterval(() => {
+        k = (k + 1) % SPIN.frames;
+        el.style.backgroundPosition = `${((k % SPIN.columns) / (SPIN.columns - 1)) * 100}% ${(Math.floor(k / SPIN.columns) / (SPIN.rows - 1)) * 100}%`;
+        el.style.opacity = '1';
+        still.style.opacity = '0'; // Saydam kareler üst üste binmesin.
+      }, 85);
+    }, () => {});
+    return () => {
+      gone = true;
+      clearInterval(timer);
+      still.style.opacity = '';
+    };
+  }, [src]);
+  return <div className="turntable" ref={ref} style={{ backgroundSize: `${SPIN.columns * 100}% ${SPIN.rows * 100}%` }} />;
 }
 
-function buildTree(root: string, files: FileInfo[]): Node {
-  const top: Node = { name: leaf(root), dir: '', count: files.length, children: [] };
-  const index = new Map<string, Node>([['', top]]);
-  const skip = root.replace(/\\+$/, '').length + 1;
-  for (const f of files) {
-    let dir = '';
-    let parent = top;
-    for (const p of f.path.slice(skip).split('\\').slice(0, -1)) {
-      dir = dir ? `${dir}\\${p}` : p;
-      let n = index.get(dir);
-      if (!n) {
-        n = { name: p, dir, count: 0, children: [] };
-        index.set(dir, n);
-        parent.children.push(n);
-      }
-      n.count++;
-      parent = n;
-    }
-  }
-  const sort = (n: Node) => {
-    n.children.sort((a, b) => collator.compare(a.name, b.name));
-    n.children.forEach(sort);
-  };
-  sort(top);
-  return top;
-}
+// --- Seçim çubuğu ------------------------------------------------------------------------
 
-function Sidebar({ source }: { source: Source }) {
-  const folders = useStore((s) => s.folders);
-  const recents = useStore((s) => s.recents.length);
-  const favorites = useStore((s) => s.favorites.length);
-  const theme = useStore((s) => s.settings.theme);
-  const go = (s: Source) => useStore.setState({ source: s });
+function SelectionBar({ selection, source, clear }: { selection: Group[]; source: Source; clear: () => void }) {
+  const collections = useStore((s) => s.collections);
+  const files = useMemo(() => selection.flatMap((g) => g.files), [selection]);
+  const mains = selection.map((g) => g.main);
   return (
-    <nav className="sidebar" aria-label="Kütüphane">
-      <button type="button" aria-current={source.kind === 'recent'} onClick={() => go({ kind: 'recent' })}>
-        <Clock size={15} aria-hidden /> <span>Son açılanlar</span> <small>{num(recents)}</small>
-      </button>
-      <button type="button" aria-current={source.kind === 'favorites'} onClick={() => go({ kind: 'favorites' })}>
-        <Star size={15} aria-hidden /> <span>Favoriler</span> <small>{num(favorites)}</small>
-      </button>
-      <h2>Arşiv klasörleri</h2>
-      <div className="folders">
-        {folders.map((f) => <FolderTree key={f} root={f} source={source} go={go} />)}
-      </div>
-      <button type="button" className="add-folder" onClick={pickFolders}>
-        <FolderPlus size={15} aria-hidden /> <span>Klasör ekle</span>
-      </button>
-      <button type="button" className="theme" onClick={() => setSettings({ theme: theme === 'dark' ? 'light' : 'dark' })}>
-        {theme === 'dark' ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
-        <span>{theme === 'dark' ? 'Açık tema' : 'Koyu tema'}</span>
-      </button>
-    </nav>
-  );
-}
-
-function FolderTree({ root, source, go }: { root: string; source: Source; go: (s: Source) => void }) {
-  const scan = useStore((s) => s.scans[root]);
-  const tree = useMemo(() => buildTree(root, scan?.files ?? EMPTY), [root, scan?.files]);
-  const [open, setOpen] = useState<Set<string>>(new Set());
-  const row = (n: Node, depth: number): React.ReactNode => (
-    <div key={n.dir || root}>
-      <div className="folder-row" style={{ paddingLeft: depth * 12 }}>
-        <button
-          type="button"
-          className={`twist ${open.has(n.dir) ? 'open' : ''}`}
-          style={{ visibility: n.children.length ? 'visible' : 'hidden' }}
-          aria-label={`${n.name} alt klasörleri`}
-          onClick={() => {
-            const next = new Set(open);
-            if (!next.delete(n.dir)) next.add(n.dir);
-            setOpen(next);
-          }}
-        >
-          <ChevronRight size={13} aria-hidden />
-        </button>
-        <button
-          type="button"
-          title={n.dir ? join(root, n.dir) : root}
-          aria-current={source.kind === 'folder' && source.root === root && source.dir === n.dir}
-          onClick={() => go({ kind: 'folder', root, dir: n.dir })}
-          onContextMenu={(e) =>
-            openMenu(e, [
-              { label: 'Windows’ta göster', run: () => window.api.reveal(n.dir ? join(root, n.dir) : root) },
-              { label: 'Yeniden tara', run: () => rescan(root) },
-              ...(n.dir ? [] : [{ label: 'Kütüphaneden çıkar', run: () => removeFolder(root), danger: true }]),
-            ])
-          }
-        >
-          {!n.dir && <Folder size={15} aria-hidden />}
-          <span>{n.name}</span>
-          <small>{scan?.scanning && !n.count ? '…' : num(n.count)}</small>
-        </button>
-      </div>
-      {open.has(n.dir) && n.children.map((c) => row(c, depth + 1))}
+    <div className="selection-bar" role="toolbar" aria-label="Seçilen modeller">
+      <b>{num(selection.length)} model seçili</b>
+      <Popover label="Etiketler" align="start" up trigger={(open, toggle) => <IconButton icon={TagIcon} label="Etiketle" text="Etiketle" active={open} onClick={toggle} />}>
+        <TagEditor files={files} autoFocus />
+      </Popover>
+      <Popover label="Koleksiyonlar" align="start" up trigger={(open, toggle) => <IconButton icon={Layers} label="Koleksiyona ekle" text="Koleksiyona ekle" active={open} onClick={toggle} />}>
+        {(close) => (
+          <div className="list">
+            {collections.map((c) => <button key={c.id} type="button" onClick={() => (addToCollection(c.id, files), close())}>{c.name} <kbd>{num(c.files.length)}</kbd></button>)}
+            <button
+              type="button"
+              onClick={() => {
+                const name = `Koleksiyon ${collections.length + 1}`;
+                createCollection(name, files);
+                close();
+                toast(`“${name}” oluşturuldu. Adını değiştirmek için solda çift tıkla.`);
+              }}
+            >
+              Yeni koleksiyon oluştur
+            </button>
+          </div>
+        )}
+      </Popover>
+      {source.kind === 'collection' && (
+        <button type="button" className="btn" onClick={() => (removeFromCollection(source.id, files), clear())}>Koleksiyondan çıkar</button>
+      )}
+      {selection.length === 2 && <button type="button" className="btn" onClick={() => comparePair(mains[0], mains[1])}>Karşılaştır</button>}
+      <button type="button" className="btn primary" onClick={() => openFiles(mains, { playlist: mains.map((f) => f.path) })}>Aç</button>
+      <IconButton icon={X} label="Seçimi bırak (Esc)" onClick={clear} />
     </div>
   );
-  return <>{row(tree, 0)}</>;
 }
 
 function Welcome() {
-  const groups = [...new Set(formats.map((f) => f.group))];
+  const kinds = [...new Set(formats.map((f) => f.group))];
   return (
     <div className="welcome">
       <div className="drop-target">
-        <h1>Modellerini buraya bırak</h1>
-        <p>Dosyalar sekmelerde açılır. Klasör bırakırsan arşivin küçük resimlerle listelenir.</p>
+        <h1>{isTouch ? 'Modellerini aç' : 'Modellerini buraya bırak'}</h1>
+        <p>Dosyalar sekmelerde açılır. Klasör {isTouch ? 'eklersen' : 'bırakırsan'} arşivin küçük resimlerle listelenir.</p>
+        {isWeb && <p>Modellerin cihazından çıkmaz, hiçbir yere yüklenmez.{forgetsFolders && ' Bu tarayıcı klasörlerini sonraki açılışta hatırlamaz; bilgisayarda Chrome ya da Edge hatırlar.'}</p>}
         <div className="actions">
           <button type="button" className="btn primary" onClick={pickFolders}>
             <FolderPlus size={16} aria-hidden /> Arşiv klasörü ekle
@@ -418,7 +570,7 @@ function Welcome() {
         </div>
       </div>
       <dl className="format-list">
-        {groups.map((g) => (
+        {kinds.map((g) => (
           <div key={g}>
             <dt>{g}</dt>
             <dd>{formats.filter((f) => f.group === g).map((f) => <span key={f.ext} title={f.name}>{f.ext}</span>)}</dd>

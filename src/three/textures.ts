@@ -6,7 +6,7 @@ import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { readPsd } from 'ag-psd';
-import { assetPath, assetUrl } from './assets.ts';
+import { assetPath, assetUrl, isAbsolute } from './assets.ts';
 import { baseName, findReferenced, type Packed } from './textureMatch.ts';
 
 export type TextureOrigin = 'embedded' | 'file' | 'found' | 'auto' | 'manual';
@@ -17,7 +17,12 @@ export interface TextureInfo {
   origin: TextureOrigin;
   format: string;
   bytes: number;
+  /** Gömülü görselin özgün hali: dışa aktarırken yeniden sıkıştırıp kalite kaybetmemek için. */
+  blob?: Blob;
 }
+
+/** glTF'in olduğu gibi taşıyabildiği görsel biçimleri. */
+export const PORTABLE: Record<string, string> = { PNG: 'image/png', JPEG: 'image/jpeg', WEBP: 'image/webp' };
 
 /** Bir modelin texture'larının nereden geldiğini, eksiklerini ve yüklenme durumunu izler. */
 export class TextureContext {
@@ -54,7 +59,7 @@ export class TextureContext {
     if (/^(blob|data):/.test(url)) return { url, origin: 'embedded', path: null };
     let ref = url;
     try {
-      ref = url.startsWith('asset:') ? assetPath(url) : decodeURIComponent(url);
+      ref = (isAbsolute(url) && assetPath(url)) || decodeURIComponent(url);
     } catch {
       /* Bozuk % kodlaması: olduğu gibi kullanılır. */
     }
@@ -64,7 +69,7 @@ export class TextureContext {
     // Yükleyici klasörü mutlak yola eklemiş olabilir: "C:\model\D:\tex\a.png".
     const absolute = ref.match(/[A-Za-z]:[\\/][^:]*$/)?.[0];
     for (const p of [ref, absolute]) {
-      if (p && /^([A-Za-z]:|\\\\)/.test(p) && (await window.api.exists(p))) return { url: assetUrl(p), origin: 'file', path: p };
+      if (p && /^([A-Za-z]:|\\\\)/.test(p) && (await self.api.exists(p))) return { url: assetUrl(p), origin: 'file', path: p };
     }
     const found = findReferenced(ref, this.images);
     return found ? { url: assetUrl(found), origin: 'found', path: found } : null;
@@ -94,6 +99,7 @@ export class TextureContext {
         origin: origin ?? src.origin,
         format,
         bytes: buffer.byteLength,
+        blob: !src.path && PORTABLE[format] ? new Blob([buffer], { type: PORTABLE[format] }) : undefined,
       });
       tex.needsUpdate = true;
     })();
@@ -133,7 +139,7 @@ THREE.TextureLoader.prototype.load = function (this: THREE.TextureLoader, url, o
 };
 
 function joinPath(base: string, url: string) {
-  if (/^(blob|data|asset):/.test(url) || !base) return url;
+  if (isAbsolute(url) || !base) return url;
   return base + url.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
@@ -225,6 +231,12 @@ async function decodeInto(tex: THREE.Texture, buffer: ArrayBuffer, name: string,
       break;
     }
     default: {
+      if (typeof Image === 'undefined') {
+        // Worker'da (web'in küçük resimleri) DOM yoktur; ImageBitmap ise sonradan çevrilemez.
+        t.image = (await createImageBitmap(new Blob([buffer]), { imageOrientation: t.flipY ? 'flipY' : 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' })) as never;
+        t.flipY = false;
+        break;
+      }
       const url = URL.createObjectURL(new Blob([buffer]));
       try {
         const img = new Image();
@@ -312,11 +324,13 @@ const quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
 quadScene.add(quad);
 
-function drawQuad(renderer: THREE.WebGLRenderer, tex: THREE.Texture, rt: THREE.WebGLRenderTarget, expr: string) {
+/** `expr` içinde `c` ilk texture'ın rengidir; diğerleri t1, t2 adıyla okunur. */
+function drawQuad(renderer: THREE.WebGLRenderer, tex: THREE.Texture | THREE.Texture[], rt: THREE.WebGLRenderTarget, expr: string) {
+  const list = Array.isArray(tex) ? tex : [tex];
   const material = new THREE.ShaderMaterial({
-    uniforms: { t: { value: tex } },
+    uniforms: Object.fromEntries(list.map((value, i) => [i ? `t${i}` : 't', { value }])),
     vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `uniform sampler2D t; varying vec2 u; void main(){ vec4 c = texture2D(t, u); gl_FragColor = ${expr}; }`,
+    fragmentShader: `${list.map((_, i) => `uniform sampler2D t${i || ''};`).join(' ')} varying vec2 u; void main(){ vec4 c = texture2D(t, u); gl_FragColor = ${expr}; }`,
     depthTest: false,
     blending: THREE.NoBlending,
     toneMapped: false,
@@ -347,6 +361,32 @@ function isAlphaSolid(renderer: THREE.WebGLRenderer, tex: THREE.Texture) {
   return true;
 }
 
+/** sRGB texture örneklenirken doğrusallaşır; dosyadaki değerine geri çevirir. */
+const TO_SRGB = (v: string) => `mix(pow(${v}, vec3(0.41666)) * 1.055 - 0.055, ${v} * 12.92, vec3(lessThanEqual(${v}, vec3(0.0031308))))`;
+
+/** Satırların yukarıdan aşağı mı aşağıdan yukarı mı örneklendiği; ara dokularda kaynağınki geçerlidir. */
+export const isFlipped = (tex: THREE.Texture): boolean => (tex.isRenderTargetTexture ? !!tex.userData.flipped : tex.flipY);
+
+/**
+ * Texture'ları ekran kartında birleştirip görüntünün sol üstünden başlayan RGBA olarak okur.
+ * `compose` her texture'ın rengini (r0, r1...) alan GLSL ifadesidir. Okuma arayüzü bekletmez.
+ */
+export async function readTextures(renderer: THREE.WebGLRenderer, list: THREE.Texture[], width: number, height: number, compose: string): Promise<Uint8Array<ArrayBuffer>> {
+  const sample = (tex: THREE.Texture, i: number) => {
+    const c = i ? `texture2D(t${i}, vec2(u.x, ${isFlipped(tex) ? '1.0 - u.y' : 'u.y'}))` : `texture2D(t, vec2(u.x, ${isFlipped(tex) ? '1.0 - u.y' : 'u.y'}))`;
+    return tex.colorSpace === THREE.SRGBColorSpace ? `vec4(${TO_SRGB(`${c}.rgb`)}, ${c}.a)` : c;
+  };
+  const rt = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false });
+  drawQuad(renderer, list, rt, compose.replace(/\br(\d)\b/g, (_, i) => `(${sample(list[+i], +i)})`));
+  const px = new Uint8Array(width * height * 4);
+  try {
+    await renderer.readRenderTargetPixelsAsync(rt, 0, 0, width, height, px);
+  } finally {
+    rt.dispose();
+  }
+  return px;
+}
+
 /** Her türlü texture'dan (sıkıştırılmış dahil) küçük bir önizleme üretir. */
 export function texturePreview(renderer: THREE.WebGLRenderer, tex: THREE.Texture, max: number): string | null {
   const img = tex.image as { width?: number; height?: number } | null;
@@ -354,18 +394,13 @@ export function texturePreview(renderer: THREE.WebGLRenderer, tex: THREE.Texture
   const k = Math.min(1, max / Math.max(img.width, img.height));
   const w = Math.max(1, Math.round(img.width * k));
   const h = Math.max(1, Math.round(img.height * k));
-  // sRGB texture'lar örneklenirken doğrusallaşır; ekranda aynı görünmesi için geri çevrilir.
-  const srgb = tex.colorSpace === THREE.SRGBColorSpace;
-  const expr = srgb
-    ? 'vec4(mix(pow(c.rgb, vec3(0.41666)) * 1.055 - 0.055, c.rgb * 12.92, vec3(lessThanEqual(c.rgb, vec3(0.0031308)))), c.a)'
-    : 'c';
-  const px = readSmall(renderer, tex, w, h, expr);
+  const px = readSmall(renderer, tex, w, h, tex.colorSpace === THREE.SRGBColorSpace ? `vec4(${TO_SRGB('c.rgb')}, c.a)` : 'c');
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const out = new ImageData(w, h);
   // Okunan ilk satır v=0'dır; flipY=true iken bu görüntünün alt satırıdır.
-  const flip = tex.isRenderTargetTexture ? tex.userData.flipped : tex.flipY;
+  const flip = isFlipped(tex);
   for (let y = 0; y < h; y++) {
     const from = flip ? h - 1 - y : y;
     out.data.set(px.subarray(from * w * 4, (from + 1) * w * 4), y * w * 4);

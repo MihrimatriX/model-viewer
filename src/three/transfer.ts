@@ -1,5 +1,6 @@
 // Worker'da kurulan sahneyi ana iş parçacığına kopyasız taşır: geometri dizileri devredilir (transfer),
 // nesne ağacı, malzemeler ve animasyonlar küçük tanımlar olarak gönderilir.
+// Dışa aktarma aynı paketi ters yönde kullanır.
 import * as THREE from 'three';
 import { buildBlocks } from './blocks.ts';
 
@@ -18,7 +19,8 @@ interface PackedAttribute {
 interface PackedGeometry {
   name: string;
   attributes: Record<string, PackedAttribute>;
-  morphs: PackedAttribute[] | null;
+  morphs: Record<string, PackedAttribute[]>;
+  morphsRelative: boolean;
   index: PackedAttribute | null;
   groups: { start: number; count: number; materialIndex?: number }[];
   box: number[] | null;
@@ -30,7 +32,7 @@ interface PackedMaterial {
   type: string;
   props: Record<string, Value>;
 }
-interface PackedTexture {
+export interface PackedTexture {
   request: string | null;
   props: Record<string, unknown>;
   repeat: number[];
@@ -39,6 +41,8 @@ interface PackedTexture {
 }
 interface PackedNode {
   type: string;
+  /** Adsız nesnelerin animasyonları uuid ile bağlanır. */
+  uuid: string;
   name: string;
   position: number[];
   quaternion: number[];
@@ -78,11 +82,13 @@ const MATERIALS: Record<string, new () => THREE.Material> = {
   LineBasicMaterial: THREE.LineBasicMaterial,
   PointsMaterial: THREE.PointsMaterial,
 };
-const TEXTURE_PROPS = ['name', 'wrapS', 'wrapT', 'colorSpace', 'channel', 'rotation'] as const;
+/** Erişimci oldukları için nesnenin kendi anahtarları arasında görünmeyen malzeme alanları. */
+const HIDDEN_PROPS = ['alphaTest', 'anisotropy', 'clearcoat', 'iridescence', 'dispersion', 'sheen', 'transmission'];
+const TEXTURE_PROPS = ['name', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'colorSpace', 'channel', 'rotation'] as const;
 
 class Table<T, P> {
   readonly list: P[] = [];
-  private readonly ids = new Map<T, number>();
+  readonly ids = new Map<T, number>();
   private readonly make: (x: T) => P;
   constructor(make: (x: T) => P) {
     this.make = make;
@@ -99,8 +105,11 @@ class Table<T, P> {
   }
 }
 
-/** Sahneyi gönderilebilir hale getirir. Dönen `transfer` listesi postMessage'a verilir. */
-export function packScene(root: THREE.Object3D, clips: THREE.AnimationClip[]): { scene: PackedScene; transfer: ArrayBuffer[] } {
+/**
+ * Sahneyi gönderilebilir hale getirir. Dönen `transfer` listesi postMessage'a verilir.
+ * `display: false` yalnızca görüntülemede işe yarayan verileri (sınırlar, seçim blokları) hesaplamaz.
+ */
+export function packScene(root: THREE.Object3D, clips: THREE.AnimationClip[], { display = true } = {}): { scene: PackedScene; transfer: ArrayBuffer[] } {
   const transfer = new Set<ArrayBuffer>();
   const own = <T extends THREE.TypedArray>(a: T): T => {
     transfer.add(a.buffer as ArrayBuffer);
@@ -128,18 +137,21 @@ export function packScene(root: THREE.Object3D, clips: THREE.AnimationClip[]): {
         if (typeof v !== 'function' && v !== fresh[key]) props[key] = { k: 'v', v };
       }
     }
-    // alphaTest erişimcidir, kendi anahtarları arasında görünmez.
-    if (m.alphaTest) props.alphaTest = { k: 'v', v: m.alphaTest };
+    for (const key of HIDDEN_PROPS) {
+      const v = (m as unknown as Record<string, unknown>)[key];
+      if (v) props[key] = { k: 'v', v };
+    }
     return { type: m.type, props };
   });
   const geometries = new Table<THREE.BufferGeometry, PackedGeometry>((g) => {
-    if (!g.boundingBox) g.computeBoundingBox();
-    if (!g.boundingSphere) g.computeBoundingSphere();
-    const blocks = buildBlocks(g);
+    if (display && !g.boundingBox) g.computeBoundingBox();
+    if (display && !g.boundingSphere) g.computeBoundingSphere();
+    const blocks = display ? buildBlocks(g) : null;
     return {
       name: g.name,
       attributes: Object.fromEntries(Object.entries(g.attributes).map(([k, a]) => [k, attribute(a as THREE.BufferAttribute)])),
-      morphs: (g.morphAttributes.position as THREE.BufferAttribute[] | undefined)?.map(attribute) ?? null,
+      morphs: Object.fromEntries(Object.entries(g.morphAttributes).map(([k, list]) => [k, (list as THREE.BufferAttribute[]).map(attribute)])),
+      morphsRelative: g.morphTargetsRelative,
       index: g.index ? attribute(g.index) : null,
       groups: g.groups,
       box: g.boundingBox ? [...g.boundingBox.min.toArray(), ...g.boundingBox.max.toArray()] : null,
@@ -163,6 +175,7 @@ export function packScene(root: THREE.Object3D, clips: THREE.AnimationClip[]): {
     const skinned = o as THREE.SkinnedMesh;
     const n: PackedNode = {
       type: kindOf(o),
+      uuid: o.uuid,
       name: o.name,
       position: o.position.toArray(),
       quaternion: o.quaternion.toArray() as number[],
@@ -250,10 +263,8 @@ export function unpackScene(p: PackedScene, load: (request: string) => THREE.Tex
     g.name = src.name;
     for (const [k, a] of Object.entries(src.attributes)) g.setAttribute(k, attribute(a));
     if (src.index) g.setIndex(attribute(src.index));
-    if (src.morphs) {
-      g.morphAttributes.position = src.morphs.map(attribute);
-      g.morphTargetsRelative = true;
-    }
+    for (const [k, list] of Object.entries(src.morphs)) g.morphAttributes[k as 'position'] = list.map(attribute);
+    g.morphTargetsRelative = src.morphsRelative;
     for (const r of src.groups) g.addGroup(r.start, r.count, r.materialIndex);
     if (src.box) g.boundingBox = new THREE.Box3(new THREE.Vector3().fromArray(src.box), new THREE.Vector3().fromArray(src.box, 3));
     if (src.sphere) g.boundingSphere = new THREE.Sphere(new THREE.Vector3().fromArray(src.sphere), src.sphere[3]);
@@ -287,6 +298,7 @@ export function unpackScene(p: PackedScene, load: (request: string) => THREE.Tex
       default: o = new THREE.Object3D();
     }
     o.name = n.name;
+    (o as { uuid: string }).uuid = n.uuid;
     o.rotation.order = n.order;
     o.position.fromArray(n.position);
     o.quaternion.fromArray(n.quaternion);

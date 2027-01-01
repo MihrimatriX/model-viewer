@@ -39,19 +39,32 @@ const b = new THREE.Vector3();
 const c = new THREE.Vector3();
 const point = new THREE.Vector3();
 const entry = new THREE.Vector3();
+const triangle = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 
-/** Işının çarptığı en yakın yüzey. Kemikli, morph'lu ve çoğaltılmış mesh'ler three.js'in kendi yolundan sınanır. */
-export function pick(meshes: THREE.Mesh[], ray: THREE.Raycaster): THREE.Intersection | null {
-  let best: THREE.Intersection | null = null;
-  const consider = (hit: THREE.Intersection | undefined) => {
-    if (hit && (!best || hit.distance < best.distance)) best = hit;
-  };
+export interface Hit {
+  point: THREE.Vector3;
+  distance: number;
+  object: THREE.Mesh;
+  /** Çarpılan üçgenin köşeleri, dünya koordinatında. */
+  corners: THREE.Vector3[];
+}
+
+/** Işının çarptığı en yakın yüzey. `clip` verilirse kesilip atılan taraf yok sayılır. Kemikli, morph'lu ve çoğaltılmış mesh'ler three.js'in kendi yolundan sınanır. */
+export function pick(meshes: THREE.Mesh[], ray: THREE.Raycaster, clip: THREE.Plane | null = null): Hit | null {
+  let best: Hit | null = null;
+  const world = new THREE.Vector3();
+  const kept = (p: THREE.Vector3, m: THREE.Matrix4 | null) => !clip || clip.distanceToPoint(m ? world.copy(p).applyMatrix4(m) : p) >= 0;
   for (const mesh of meshes) {
     const g = mesh.geometry;
     const blocks = g.userData.blocks as Float32Array | undefined;
     const special = (mesh as THREE.SkinnedMesh).isSkinnedMesh || (mesh as THREE.InstancedMesh).isInstancedMesh || !!g.morphAttributes.position?.length;
     if (!blocks || special) {
-      consider(ray.intersectObject(mesh, false)[0]);
+      const hit = ray.intersectObject(mesh, false).find((h) => kept(h.point, null));
+      if (hit && (!best || hit.distance < best.distance)) {
+        const f = hit.face;
+        const corners = f ? [f.a, f.b, f.c].map((i) => mesh.getVertexPosition(i, new THREE.Vector3()).applyMatrix4(mesh.matrixWorld)) : [];
+        best = { point: hit.point, distance: hit.distance, object: mesh, corners: (mesh as THREE.InstancedMesh).isInstancedMesh ? [] : corners };
+      }
       continue;
     }
     local.copy(ray.ray).applyMatrix4(inverse.copy(mesh.matrixWorld).invert());
@@ -73,15 +86,19 @@ export function pick(meshes: THREE.Mesh[], ray: THREE.Raycaster): THREE.Intersec
         c.fromArray(p, (index ? index[i + 2] : i + 2) * 3);
         if (!local.intersectTriangle(a, b, c, false, entry)) continue;
         const d = entry.distanceToSquared(local.origin);
-        if (d >= nearest) continue;
+        if (d >= nearest || !kept(entry, mesh.matrixWorld)) continue;
         nearest = d;
+        triangle[0].copy(a);
+        triangle[1].copy(b);
+        triangle[2].copy(c);
         found = true;
         point.copy(entry);
       }
     }
     if (!found) continue;
-    const world = point.clone().applyMatrix4(mesh.matrixWorld);
-    consider({ distance: world.distanceTo(ray.ray.origin), point: world, object: mesh });
+    const at = point.clone().applyMatrix4(mesh.matrixWorld);
+    const distance = at.distanceTo(ray.ray.origin);
+    if (!best || distance < best.distance) best = { distance, point: at, object: mesh, corners: triangle.map((v) => v.clone().applyMatrix4(mesh.matrixWorld)) };
   }
   return best;
 }

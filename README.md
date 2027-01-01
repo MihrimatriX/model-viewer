@@ -1,41 +1,95 @@
 # Model Viewer
 
-3B model arşivini hızlıca gezmek ve incelemek için masaüstü uygulaması (Windows). İnternete bağlanmaz, dosyaların yerini ve içeriğini değiştirmez.
+3B model arşivini hızlıca gezmek ve incelemek için uygulama. Windows'ta kurulur, aynı arayüz tarayıcıda da çalışır. Modeller bilgisayardan çıkmaz; dosyaların yeri ve içeriği değişmez.
 
 ## Kurulum
 
-`release/Model-Viewer-Kurulum-1.0.0.exe` dosyasını çalıştır. Yönetici izni istemez; masaüstüne ve Başlat menüsüne kısayol ekler. Uygulama imzasız olduğu için Windows ilk açılışta uyarı gösterebilir.
+`release/Model-Viewer-Kurulum-1.2.0.exe` dosyasını çalıştır. Yönetici izni istemez; masaüstüne ve Başlat menüsüne kısayol ekler. Uygulama imzasız olduğu için Windows ilk açılışta uyarı gösterebilir.
 
 Kurulum, model dosyalarının **Birlikte aç** listesine Model Viewer'ı ekler ama hiçbir uzantının varsayılan programını değiştirmez. Örneğin FBX'lerin çift tıklamayla burada açılması için: dosyaya sağ tıkla → Birlikte aç → Başka bir uygulama seç → Model Viewer → Her zaman.
 
 ## Kullanım
 
 - **Dosya bırak:** her model kendi sekmesinde açılır. Çok dosya bırakılırsa ilk 8'i hemen hazırlanır, kalanı sekmesine geçince yüklenir.
-- **Klasör bırak:** kütüphaneye eklenir; alt klasörleriyle taranır ve küçük resimlerle listelenir. Arama, biçime göre süzme, sıralama, favoriler ve son açılanlar vardır.
+- **Klasör bırak:** kütüphaneye eklenir; alt klasörleriyle taranır ve küçük resimlerle listelenir.
 - **Texture bırak:** açık modele, dosya adına göre doğru kanala (renk, normal, roughness, metallic, AO…) uygulanır. Bu yalnızca görüntüyü etkiler, model dosyası değişmez.
 - Açık sekmeler ve ayarlar sonraki açılışta geri gelir.
 
 Model dosyasında texture yolu bozuksa uygulama görseli modelin çevresindeki klasörlerde adından arar. Bulamadıklarını **Bilgi → Notlar** altında listeler.
 
+### Kütüphane
+
+- Aynı modelin farklı biçimleri tek kartta toplanır. Kartın üstündeki biçime basınca o dosya açılır; sağ tık menüsünden kartta hangisinin görüneceği seçilir.
+- Fare kartın üstünde durunca model döner. `Boşluk` ya da **Hızlı bak**, modeli sekme açmadan gösterir; ok tuşlarıyla sonrakine geçilir, `Enter` sekmeye çevirir.
+- Kartlar köşesindeki kutuyla (ya da `Shift` ile aralık olarak) seçilir; seçilenler etiketlenir, koleksiyona eklenir, ikisi yan yana karşılaştırılır. Kartlar soldaki koleksiyon ve etiket adlarına sürüklenebilir.
+- Arama ad ve klasöre bakar; `#spor` yazınca etikete bakar.
+
+Etiketler ve koleksiyonlar yalnızca uygulamada tutulur, dosyaların yeri ve adı değişmez. Uygulama dışında taşınan dosya etiketini kaybeder.
+
+### İnceleme
+
+- **Ölç:** modelde iki nokta seçilir, imleç yakındaki köşeye oturur. Birimi dosyada yazmayan modellerde sonuç “birim” olarak gösterilir.
+- **Kesit:** X, Y ya da Z ekseninde modeli keser.
+- **Karşılaştır:** iki model aynı açıdan, birlikte döner. Ekranı aynı doldururlar ya da dosyalarında yazan ölçülerle dururlar.
+- Yan ya da baş aşağı duran modeller otomatik doğrultulur. Yanlışsa **Bilgi → Yukarı eksen** ile düzeltilir; seçim o dosya için hatırlanır.
+
+### Ölçek
+
+**Bilgi → Ölçüler** altından değiştirilir. Dosyaya dokunulmaz; seçim o dosya için hatırlanır.
+
+- **Birim:** sayılar aynı kalır, birim değişir. 180 cm'lik model **m** seçilince 180 m olur. Model büyümesin, ölçüsü yalnızca metreyle yazılsın istersen altında çıkan **Büyütme, m olarak göster** bağlantısına bas.
+- **Uzunluk:** X, Y ya da Z'nin üstüne gerçek uzunluğu yaz (`4,6 m`, `460 cm`; birim yazmazsan seçili olan geçerlidir); model orantılı olarak büyür ya da küçülür.
+- **Ölçümden:** **Ölç** ile iki nokta seç, **Gerçek uzunluk** kutusuna doğrusunu yaz. Örneğin kapı yüksekliğini biliyorsan bütün model ona göre ölçeklenir.
+
+Yeni ölçek ölçüme, kesite, kendi ölçüsünde karşılaştırmaya ve GLB dosyasına yansır. **Özgün ölçü** dosyadakine döner.
+
+### GLB olarak dışa aktarma
+
+Ekranda görünen parçalar, malzemeler, texture'lar ve animasyonlar tek bir GLB dosyasında toplanır (`Ctrl+E`).
+
+- **Her yerde açılsın:** standart glTF. Değişmesi gerekmeyen JPEG ve PNG'ler yeniden sıkıştırılmaz.
+- **En küçük dosya:** köşeler meshopt, görseller WebP ile sıkıştırılır. Bunları tanımayan programlar dosyayı açamaz.
+- Texture boyutu ve üçgen sayısı azaltılabilir. Biçim bozulacaksa üçgen sayısı hedefin üstünde kalır.
+- Gizli parçalar ve kabartma (bump) haritaları aktarılmaz.
+
 ### Kısayollar
 
 | Tuş | İşlev |
 | --- | --- |
-| `1`–`6` | Texture, gri, tel kafes, UV deseni, normal, yüzey yönü |
+| `Ctrl+K` | Komutlarda ve modellerde ara |
+| `1`–`6` | Malzeme, gri, tel kafes, UV deseni, normal, yüzey yönü |
 | `7` | Tek texture kanalı |
 | `W` `G` `B` `K` | Kenarlar, ızgara, sınır kutusu, iskelet |
 | `U` `I` | UV açılımı, bilgi paneli |
 | `F` `0` | Ekrana sığdır, genel görünüm |
 | `O` `R` | Perspektifsiz görünüm, kendi kendine dönme |
-| `H` `Esc` | Seçili parçayı gizle, seçimi bırak |
+| `M` `C` `Shift+C` | Ölç, kesit al, karşılaştır |
+| `Backspace` | Son ölçümü geri al |
+| `Ctrl+E` | GLB olarak dışa aktar |
+| `H` `Esc` | Seçili parçayı gizle, aracı ya da seçimi bırak |
 | `Num 1` `3` `7` | Ön, sağ, üst (`Ctrl` ile tersi) |
 | `Page Up` / `Page Down` | Listedeki önceki / sonraki model |
-| `Boşluk` | Animasyonu oynat / duraklat |
+| `Boşluk` | Animasyonu oynat / duraklat; kütüphanede hızlı bak |
 | `Ctrl+O` `Ctrl+W` `Ctrl+Shift+T` | Aç, sekmeyi kapat, kapananı geri aç |
 | `Ctrl+Tab` `Ctrl+1`–`9` `Ctrl+Home` | Sekmeler arası geçiş, kütüphane |
 | `Ctrl+F` | Kütüphanede ara |
 
 Çift tıklanan nokta dönüş merkezi olur.
+
+## Web sürümü
+
+```
+npm run web         # derle ve tarayıcıda aç
+npm run build:web   # dist-web/ içine yayımlanacak dosyaları üretir
+```
+
+`dist-web/` düz dosyalardan oluşur; herhangi bir statik barındırmaya, alt klasöre de konabilir. Sunucuda program gerekmez. Adres `https://` olmalıdır (`localhost` hariç), yoksa tarayıcı dosya okuma bölümünü çalıştırmaz.
+
+- Modeller sunucuya yüklenmez; tarayıcı onları doğrudan cihazdan okur.
+- Bilgisayarda Chrome ve Edge eklenen klasörü hatırlar, yeni oturumda yeniden izin ister. Firefox ve Safari'de klasörler her açılışta yeniden eklenir.
+- Tek başına bırakılan bir modelin texture'ları bulunamaz. Klasörünü bırak ya da texture'ları da birlikte seç.
+- “Klasörde göster” ve “Dosya yolunu kopyala” yoktur. `Ctrl+W`, `Ctrl+Tab` ve `Ctrl+Shift+T` tarayıcınındır.
+- Dar ekranda düzen tek sütuna iner. Büyük modellerde telefonun belleği yetmeyebilir.
 
 ## Biçimler
 
@@ -48,7 +102,7 @@ Bilinen sınırlar:
 
 - Yeni Blender sürümlerinin `.blend` dosyaları açılmayabilir; GLB ya da FBX olarak dışa aktarmak gerekir.
 - max, ma, mb, c4d, skp gibi kapalı biçimler kendi programları olmadan okunamaz.
-- Bazı eski biçimlerde yukarı eksen dosyada yazmaz. Model yan duruyorsa **Bilgi → Yukarı eksen** ile düzelir.
+- Otomatik doğrultma modelin zemine nasıl oturduğuna bakar; kuşkulu durumda dosyanın söylediği yöne dokunmaz.
 - 400 MB'tan büyük dosyaların küçük resmi üretilmez, ama açılırlar.
 - Çok sayıda ağır model açıkken uzun süre bakılmayan sekmeler bellekten boşaltılır; sekmeye dönünce aynı bakış açısıyla yeniden yüklenir.
 
@@ -66,9 +120,14 @@ npm run dist     # release/ içine kurulum dosyası üretir
 | `electron/` | Pencere, dosya erişimi, klasör tarama, küçük resim kuyruğu |
 | `src/three/` | Okuyucular, malzeme ve texture eşleştirme, görünüm modları, UV |
 | `src/three/parse.worker.ts` | FBX, OBJ, STL ve PLY'yi arayüzü dondurmadan ayrı iş parçacığında çözer |
+| `src/three/portable.ts`, `export.worker.ts` | GLB dışa aktarma: sahnenin glTF'e uygun kopyası ve yazılması |
+| `src/three/orient.ts` | Yukarı ekseni tahmini |
+| `src/library.ts` | Dosyaları modellere toplama, etiketler, arama |
 | `scripts/fbx-internals.mjs` | three.js'in FBX okuyucusunu hızlandırma için derlemede dışa açar; three.js güncellenince `npm test` çalıştır |
 | `src/ui/` | Arayüz |
+| `src/web/` | Web sürümü: tarayıcıda dosya erişimi, hizmet çalışanı (`sw.js`), küçük resimler |
+| `shared/scan.mjs`, `shared/thumbQueue.mjs` | Masaüstü ve webin ortak klasör tarama kuralları ve küçük resim sırası |
 | `public/workers/` | assimp, OpenCascade ve web-ifc ile dönüştürme |
 | `shared/formats.json` | Desteklenen biçimler; yeni biçim buraya eklenir |
 
-Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında tutulur.
+Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında, web sürümünde tarayıcının bu adrese ayırdığı alanda tutulur.

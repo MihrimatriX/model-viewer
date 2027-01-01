@@ -1,14 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type * as THREE from 'three';
-import { ChevronRight, CircleAlert, Copy, Eye, EyeOff, FolderOpen, ImagePlus, Info, Search, Star, X } from 'lucide-react';
-import { activeSession, selectObject, setTexture, toggleFavorite, touch, useStore, viewer, type PanelTab } from '../store.ts';
-import { bytes, dimensions, num } from '../format.ts';
+import { ArrowUpDown, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FolderOpen, ImagePlus, Info, Plus, Search, Star, X } from 'lucide-react';
+import { activeSession, formatsOf, selectObject, setTexture, setUp, switchFormat, tagFiles, toggleFavorite, touch, useStore, viewer, type PanelTab, type Tab } from '../store.ts';
+import { idOf } from '../library.ts';
+import { bytes, num } from '../format.ts';
+import { isWeb } from '../platform.ts';
 import { formatOf } from '../three/load.ts';
 import { texturePreview } from '../three/textures.ts';
 import { alphaMode, clearSlot, isDirectX, isHelper, isMesh, meshesOf, setAlphaMode, SLOTS, type AlphaMode, type MaterialEntry, type StdMaterial } from '../three/materials.ts';
 import { trianglesOf, uvNames } from '../three/stats.ts';
+import { flipUp, type Up } from '../three/orient.ts';
 import type { Session } from '../three/viewer.ts';
-import { IconButton, Row, Segmented } from './bits.tsx';
+import { IconButton, Popover, Row, Segmented } from './bits.tsx';
+import { Dimensions } from './Scale.tsx';
+import { Tag, TagEditor } from './Tags.tsx';
 
 const TABS: { id: PanelTab; label: string }[] = [
   { id: 'info', label: 'Bilgi' },
@@ -43,7 +48,6 @@ function InfoPanel({ session }: { session: Session }) {
   const favorite = useStore((s) => s.favorites.some((f) => f.path === file.path));
   const selected = useStore((s) => s.selected);
   const s = session.stats;
-  const d = dimensions(s.size, session.model.unit);
   const selTris = selected ? meshesOf(selected).reduce((n, m) => n + trianglesOf(m), 0) : 0;
 
   return (
@@ -53,9 +57,10 @@ function InfoPanel({ session }: { session: Session }) {
         <p>{formatOf(file.ext)?.name} · {bytes(file.size)}</p>
         <div className="actions">
           <IconButton icon={Star} label={favorite ? 'Favorilerden çıkar' : 'Favorilere ekle'} active={favorite} className="fav" onClick={() => toggleFavorite(recent ?? { ...file, mtime: 0 })} />
-          <IconButton icon={FolderOpen} label="Klasörde göster" onClick={() => window.api.reveal(file.path)} />
-          <IconButton icon={Copy} label="Dosya yolunu kopyala" onClick={() => window.api.copyText(file.path)} />
+          {!isWeb && <IconButton icon={FolderOpen} label="Klasörde göster" onClick={() => window.api.reveal(file.path)} />}
+          {!isWeb && <IconButton icon={Copy} label="Dosya yolunu kopyala" onClick={() => window.api.copyText(file.path)} />}
         </div>
+        <FileLabels tab={file} />
       </section>
 
       {selected && (
@@ -90,30 +95,8 @@ function InfoPanel({ session }: { session: Session }) {
 
       <section>
         <h3>Ölçüler</h3>
-        <div className="dims">
-          {(['x', 'y', 'z'] as const).map((a, i) => (
-            <div key={a} className={`axis-${a}`}>
-              <span>{a.toUpperCase()}</span>
-              <b>{d.values[i]}</b>
-              <small>{d.unit}</small>
-            </div>
-          ))}
-        </div>
-        <div className="field inline">
-          <span>Yukarı eksen</span>
-          <Segmented
-            label="Yukarı eksen"
-            value={session.model.zUp ? 'z' : 'y'}
-            options={[{ id: 'y', label: 'Y' }, { id: 'z', label: 'Z' }]}
-            onChange={(v) => {
-              session.setZUp(v === 'z');
-              session.edited = true;
-              viewer?.rebuildGround();
-              viewer?.view('home');
-              touch();
-            }}
-          />
-        </div>
+        <Dimensions session={session} />
+        <UpAxis session={session} />
       </section>
 
       <section>
@@ -170,6 +153,70 @@ function InfoPanel({ session }: { session: Session }) {
         </section>
       )}
     </div>
+  );
+}
+
+/** Modelin arşivdeki diğer biçimleri ve etiketleri. */
+function FileLabels({ tab }: { tab: Tab }) {
+  useStore((s) => s.scans);
+  const tags = useStore((s) => s.tags[idOf(tab.path)]);
+  const formats = formatsOf(tab);
+  // Etiket modele aittir: bütün biçimlerine birlikte yazılır.
+  const files = formats.length ? formats : [{ path: tab.path, name: tab.name, ext: tab.ext, size: tab.size, mtime: 0 }];
+  return (
+    <>
+      {formats.length > 1 && (
+        <div className="formats" role="radiogroup" aria-label="Biçim">
+          {formats.map((f) => (
+            <button key={f.path} type="button" role="radio" aria-checked={idOf(f.path) === idOf(tab.path)} title={`${f.name} · ${bytes(f.size)}`} onClick={() => switchFormat(f.path)}>
+              {f.ext}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="tags">
+        {tags?.map((t) => (
+          <Tag key={t} tag={t} title="Etiketi kaldır" onClick={() => tagFiles(files, t)}>
+            <X size={11} aria-hidden />
+          </Tag>
+        ))}
+        <Popover
+          label="Etiketler"
+          align="start"
+          trigger={(open, toggle) => (
+            <button type="button" className="btn mini" aria-pressed={open} onClick={toggle}>
+              <Plus size={12} aria-hidden /> Etiket
+            </button>
+          )}
+        >
+          <TagEditor files={files} autoFocus />
+        </Popover>
+      </div>
+    </>
+  );
+}
+
+const UP_AXES = [{ id: 'x' as const, label: 'X' }, { id: 'y' as const, label: 'Y' }, { id: 'z' as const, label: 'Z' }];
+
+/** Modelin hangi ekseninin yukarı baktığı; elle yapılan seçim dosya için hatırlanır. */
+function UpAxis({ session }: { session: Session }) {
+  const { up, upOrigin } = session.model;
+  return (
+    <>
+      <div className="field inline">
+        <span>Yukarı eksen</span>
+        <span className="group">
+          <Segmented label="Yukarı eksen" value={up[1] as 'x' | 'y' | 'z'} options={UP_AXES} onChange={(v) => setUp(`+${v}` as Up)} />
+          <IconButton icon={ArrowUpDown} label="Baş aşağı çevir" onClick={() => setUp(flipUp(up))} />
+        </span>
+      </div>
+      {upOrigin !== 'file' && (
+        <p className="note">
+          {upOrigin === 'auto' ? 'Dosyada yanlış duruyordu, doğrultuldu. Yanlışsa buradan değiştir.' : 'Bu dosya için senin seçtiğin yön hatırlanıyor.'}
+          {upOrigin === 'manual' && <button type="button" className="link" onClick={() => setUp(null)}>Otomatiğe dön</button>}
+        </p>
+      )}
+    </>
   );
 }
 

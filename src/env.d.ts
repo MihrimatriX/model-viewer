@@ -8,9 +8,24 @@ interface FileInfo {
   mtime: number;
 }
 
-interface ThumbRecord {
+/** Küçük resim isteği; `up`, kullanıcının seçtiği yukarı eksenidir. */
+interface ThumbRequest extends FileInfo {
+  up?: string;
+}
+
+interface ModelInfo {
+  triangles: number;
+  size: [number, number, number];
+  unit: number | null;
+  materials: number;
+  textures: number;
+  clips: number;
+}
+
+interface ThumbRecord extends Partial<ModelInfo> {
   url?: string;
-  triangles?: number;
+  /** Modelin çevresinden bakılan karelerin tek görselde dizilişi (SPIN). */
+  spin?: string;
   pending?: boolean;
   error?: string;
 }
@@ -20,9 +35,14 @@ interface Window {
     loadState(): Promise<Record<string, unknown>>;
     saveState(patch: Record<string, unknown>): void;
     pathForFile(file: File): string;
+    /** Yalnızca web: sürüklenenleri tarayıcının verdiği izinlerle alır. */
+    pathsFromDrop?(data: DataTransfer): Promise<string[]>;
+    /** Yalnızca web: okuma iznini (gerekiyorsa sorarak) yeniler. */
+    unlock?(path: string): Promise<boolean>;
     classify(paths: string[]): Promise<{ models: FileInfo[]; folders: string[]; images: string[]; unknown: string[] }>;
     describe(paths: string[]): Promise<(FileInfo | null)[]>;
-    scanFolder(folder: string): Promise<FileInfo[]>;
+    /** null: tarayıcı klasör için yeniden izin istiyor. */
+    scanFolder(folder: string): Promise<FileInfo[] | null>;
     scanTextures(model: string): Promise<{ images: string[]; sidecars: string[]; modelsInFolder: number }>;
     siblings(model: string): Promise<string[]>;
     exists(path: string): Promise<boolean>;
@@ -31,16 +51,19 @@ interface Window {
     pickFolders(): Promise<string[]>;
     pickImage(near?: string): Promise<string | null>;
     saveImage(bytes: Uint8Array, name: string): Promise<string | null>;
+    /** GLB'yi kullanıcının seçtiği yere yazar; `near` kaynağın yolu, pencere onun klasöründe açılır. */
+    saveModel(bytes: Uint8Array, near: string, name: string): Promise<string | null>;
     copyImage(bytes: Uint8Array): void;
     copyText(text: string): void;
-    requestThumb(file: FileInfo): Promise<ThumbRecord>;
+    requestThumb(file: ThumbRequest): Promise<ThumbRecord>;
     cancelThumb(path: string): void;
-    onThumb(cb: (path: string, record: ThumbRecord) => void): () => void;
+    holdThumbs(on: boolean): void;
+    onThumb(cb: (path: string, record: ThumbRecord, up?: string) => void): () => void;
     setTheme(dark: boolean): void;
     onOpenFiles(cb: (paths: string[]) => void): () => void;
     ready(): void;
-    onThumbJob(cb: (id: string, file: FileInfo) => void): () => void;
+    onThumbJob(cb: (id: string, file: ThumbRequest) => void): () => void;
     thumbReady(): void;
-    thumbDone(id: string, result: { image?: ArrayBuffer; triangles?: number; error?: string }): void;
+    thumbDone(id: string, result: { image?: ArrayBuffer; spin?: ArrayBuffer; info?: ModelInfo; error?: string }): void;
   };
 }

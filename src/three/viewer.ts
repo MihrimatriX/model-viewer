@@ -1,9 +1,13 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { pick } from './blocks.ts';
-import { ENV_LIGHT, Environments, gradientTexture, type EnvPreset } from './environment.ts';
+import { pick, type Hit } from './blocks.ts';
+import { backdropTexture, type EnvPreset } from './environment.ts';
+import { Lighting, type LightOptions } from './lighting.ts';
 import { loadModel, type LoadedModel, type LoadOptions } from './load.ts';
 import { isHelper, isMesh, listOf, meshesOf, texturesOf, type MaterialEntry } from './materials.ts';
+import { centerIn, corners, fitDistance, outline } from './frame.ts';
+import { Measures } from './measure.ts';
+import { upRotation, type Up } from './orient.ts';
 import { Shading, type Channel, type ShadeMode } from './shading.ts';
 import { computeStats, geometryBytes, runChecks, type Check, type Stats } from './stats.ts';
 import { UvView } from './uvView.ts';
@@ -17,6 +21,7 @@ export interface ViewSettings {
   wire: boolean;
   grid: boolean;
   shadow: boolean;
+  reflect: boolean;
   skeleton: boolean;
   bounds: boolean;
   env: EnvPreset;
@@ -25,6 +30,13 @@ export interface ViewSettings {
   backdrop: Backdrop;
   ortho: boolean;
   autoRotate: boolean;
+}
+
+/** Kesit düzlemi: eksen, modelin içindeki konumu (0–1) ve hangi tarafın kalacağı. */
+export interface Section {
+  axis: 'x' | 'y' | 'z';
+  at: number;
+  flip: boolean;
 }
 
 export type ViewPreset = 'home' | 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
@@ -53,6 +65,8 @@ export class Session {
   orthoZoom = 1;
   orthoHeight = 1;
   framed = false;
+  /** Model hangi en-boy oranına göre ekrana sığdırıldı; kullanıcı kamerayı oynattıysa 0. */
+  fitted = 0;
   /** Köşe verisi ekran kartına gönderildi, gölgelendiriciler derlendi. */
   warm = false;
   /** Kullanıcı görünümü ya da malzemeyi değiştirdi: bellek için kendiliğinden boşaltılmaz. */
@@ -73,6 +87,7 @@ export class Session {
   grid: THREE.Object3D | null = null;
   gridCell = 1;
   isolated = false;
+  readonly measures = new Measures();
   private hidden: THREE.Object3D[] = [];
 
   readonly model: LoadedModel;
@@ -80,8 +95,9 @@ export class Session {
   constructor(model: LoadedModel) {
     this.model = model;
     this.scene.add(model.root, this.helpers);
+    this.helpers.add(this.measures.group);
     for (const mesh of meshesOf(model.content)) mesh.userData.originalMaterial = mesh.material;
-    model.root.rotation.x = model.zUp ? -Math.PI / 2 : 0;
+    model.root.quaternion.copy(upRotation(model.up));
     this.mixer = new THREE.AnimationMixer(model.content);
     this.measure();
     this.stats = computeStats(model, this.box);
@@ -94,7 +110,16 @@ export class Session {
     this.checks.splice(0, this.checks.length, ...runChecks(this.model, this.stats));
   }
 
+  private outer: THREE.Vector3[] | null = null;
+  /** Ekrana sığdırmada kullanılan uç noktalar. Hareketli modelde o anki duruş yanıltır, kutu kullanılır. */
+  get extremes(): THREE.Vector3[] {
+    const s = this.stats;
+    const still = !s.skinned && !s.clips && !s.points && !s.lines && !meshesOf(this.model.content).some((m) => (m as THREE.InstancedMesh).isInstancedMesh);
+    return (this.outer ??= still ? outline(this.model.root, this.box) : corners(this.box));
+  }
+
   measure() {
+    this.outer = null;
     const { root } = this.model;
     root.updateMatrixWorld(true);
     let vertices = 0;
@@ -109,9 +134,11 @@ export class Session {
     if (!(this.sphere.radius > 0) || !Number.isFinite(this.sphere.radius)) this.sphere.set(new THREE.Vector3(), 1);
   }
 
-  setZUp(z: boolean) {
-    this.model.zUp = z;
-    this.model.root.rotation.x = z ? -Math.PI / 2 : 0;
+  setUp(up: Up) {
+    this.model.up = up;
+    this.model.upOrigin = 'manual';
+    this.model.root.quaternion.copy(upRotation(up));
+    this.measures.clear();
     this.measure();
     this.stats.size.copy(this.box.getSize(new THREE.Vector3()));
   }
@@ -152,6 +179,21 @@ export class Session {
     this.mixer.update(0);
   }
 
+  /** İşi, animasyon hiç oynamamış gibi modelin özgün duruşunda yapar; sonra kaldığı yerden sürer. */
+  atRest<T>(work: () => T): T {
+    const { action, mixer } = this;
+    if (!action) return work();
+    const { time, paused } = action;
+    action.stop();
+    try {
+      return work();
+    } finally {
+      action.play();
+      Object.assign(action, { time, paused });
+      mixer.update(0);
+    }
+  }
+
   isolate(target: THREE.Object3D | null) {
     for (const o of this.hidden) o.visible = true;
     this.hidden = [];
@@ -175,6 +217,7 @@ export class Session {
   dispose() {
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.model.content);
+    this.measures.dispose();
     const textures = new Set<THREE.Texture>();
     for (const { material } of this.model.materials) {
       texturesOf(material).forEach((t) => textures.add(t));
@@ -202,7 +245,7 @@ export class Session {
 }
 
 /** Animasyonda değeri zamanla değişen en az bir kanal var mı? */
-function moves(clip: THREE.AnimationClip): boolean {
+export function moves(clip: THREE.AnimationClip): boolean {
   return clip.tracks.some(({ times, values }) => {
     const n = values.length / times.length;
     for (let i = n; i < values.length; i++) {
@@ -223,11 +266,12 @@ export interface Rect {
 export interface ViewerEvents {
   select?: (object: THREE.Object3D | null) => void;
   time?: (time: number) => void;
-  camera?: (quaternion: THREE.Quaternion) => void;
+  /** Ölçüm eklendi ya da silindi. */
+  measure?: () => void;
   contextLost?: () => void;
 }
 
-export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
+export function createRenderer(canvas: HTMLCanvasElement | OffscreenCanvas): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.NeutralToneMapping; // Texture renklerini en az bozan eşleme.
   renderer.shadowMap.enabled = true;
@@ -238,51 +282,10 @@ export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   return renderer;
 }
 
-/** Işık düzeni: ana ışık + ortam haritası. Küçük resim üreticisi de aynısını kullanır. */
-export class Lighting {
-  readonly key = new THREE.DirectionalLight(0xffffff, 1.5);
-  readonly ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShadowMaterial({ opacity: 0.22 }));
-  readonly environments: Environments;
-
-  constructor(renderer: THREE.WebGLRenderer) {
-    this.environments = new Environments(renderer);
-    this.key.castShadow = true;
-    this.key.shadow.mapSize.set(2048, 2048);
-    this.key.shadow.radius = 5;
-    this.ground.rotation.x = -Math.PI / 2;
-    this.ground.receiveShadow = true;
-    this.ground.userData.helper = true;
-    this.ground.renderOrder = -1;
-  }
-
-  apply(session: Session, env: EnvPreset, rotation: number, shadow: boolean) {
-    const { scene, sphere, box } = session;
-    const p = ENV_LIGHT[env];
-    scene.environment = this.environments.get(env);
-    scene.environmentIntensity = p.ambient;
-    scene.environmentRotation.set(0, rotation, 0);
-    const r = sphere.radius;
-    const dir = new THREE.Vector3(0.55, 1.15, 0.7).normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), rotation);
-    this.key.color.set(p.color);
-    this.key.intensity = p.key;
-    this.key.position.copy(sphere.center).addScaledVector(dir, r * 4);
-    this.key.target.position.copy(sphere.center);
-    this.key.castShadow = shadow;
-    const cam = this.key.shadow.camera;
-    Object.assign(cam, { left: -r * 1.6, right: r * 1.6, top: r * 1.6, bottom: -r * 1.6, near: r * 0.5, far: r * 8 });
-    cam.updateProjectionMatrix();
-    this.key.shadow.normalBias = r * 0.004;
-    this.ground.visible = shadow;
-    this.ground.scale.setScalar(r * 12);
-    this.ground.position.set(sphere.center.x, box.min.y - r * 0.0015, sphere.center.z);
-    session.helpers.add(this.key, this.key.target, this.ground);
-  }
-}
-
 const BACKDROPS = {
-  dark: ['#3a3c41', '#1b1c1e'],
-  mid: ['#8d9096', '#5f6268'],
-  light: ['#fbfbfc', '#d3d6da'],
+  dark: ['#4a4c52', '#17181a'],
+  mid: ['#9da0a6', '#54575d'],
+  light: ['#ffffff', '#cfd2d7'],
 } as const;
 
 export class Viewer {
@@ -292,6 +295,14 @@ export class Viewer {
   private readonly persp = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
   private readonly orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 1000);
   private readonly lighting: Lighting;
+  /** Karşılaştırmada yanda duran model ve ışığı. */
+  private other: Session | null = null;
+  private otherLight: Lighting | null = null;
+  private trueScale = false;
+  private section: Section | null = null;
+  private readonly plane = new THREE.Plane();
+  private readonly frame3 = makeOutline();
+  measuring = false;
   private readonly shading = new Shading();
   private readonly backgrounds = new Map<string, THREE.Texture>();
   private session: Session | null = null;
@@ -300,6 +311,7 @@ export class Viewer {
   private sceneRect: Rect = { x: 0, y: 0, width: 1, height: 1 };
   private uvRect: Rect | null = null;
   private dirty = true;
+  private shadowDirty = true;
   private last = 0;
   private running = false;
   /** Sönümleme bittikten sonra döngü birkaç kare daha sürer. */
@@ -307,7 +319,9 @@ export class Viewer {
   private preparing: Session | null = null;
   private readonly plain = new THREE.MeshBasicMaterial();
   private readonly warmMaterials: THREE.Material[] = [];
-  private lastHit: { x: number; y: number; hit: THREE.Intersection | null } | null = null;
+  private lastHit: { x: number; y: number; hit: Hit | null } | null = null;
+  /** Her çizimden sonra çağrılır: yön göstergesi ve ölçüm yazıları kamerayı izler. */
+  readonly onDraw = new Set<(camera: THREE.Camera) => void>();
   private tween: { from: THREE.Vector3; to: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3; fromH: number; toH: number; t: number } | null = null;
   private highlight = new THREE.MeshBasicMaterial({ color: 0xff9d2e, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false });
   readonly events: ViewerEvents = {};
@@ -318,13 +332,17 @@ export class Viewer {
     this.settings = settings;
     this.renderer = createRenderer(canvas);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.localClippingEnabled = true;
     this.lighting = new Lighting(this.renderer);
     this.controls = new OrbitControls(this.persp, surface);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.controls.zoomToCursor = true;
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
-    this.controls.addEventListener('start', () => (this.tween = null));
+    this.controls.addEventListener('start', () => {
+      this.tween = null;
+      if (this.session) this.session.fitted = 0;
+    });
     this.controls.addEventListener('change', () => this.invalidate());
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -363,25 +381,23 @@ export class Viewer {
 
   /** Model hareket etti ya da görünürlüğü değişti: gölge de yenilensin. */
   invalidateScene = () => {
-    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowDirty = true;
     this.invalidate();
   };
 
   /** Modeli ekrana alır. İlk kez gösteriliyorsa, arayüzü dondurmadan ekran kartına yüklenene kadar bekler. */
   async setActive(session: Session | null): Promise<void> {
     if (this.session) this.saveCamera(this.session);
+    if (this.session !== session) this.setSection(null);
     this.session = session;
     this.preparing = null;
     this.tween = null;
     if (session) {
-      session.model.textures.onChange = () => {
-        this.applyShading();
-        this.invalidateScene();
-      };
-      const max = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-      for (const { material } of session.model.materials) for (const t of texturesOf(material)) t.anisotropy = max;
-      if (session.framed) this.restoreCamera(session);
-      else {
+      this.adopt(session);
+      if (session.framed) {
+        this.restoreCamera(session);
+        this.refit();
+      } else {
         this.view('home', false);
         session.framed = true;
       }
@@ -389,6 +405,56 @@ export class Viewer {
       if (!session.warm) await this.prepare(session);
     }
     this.invalidateScene();
+  }
+
+  private adopt(session: Session) {
+    session.model.textures.onChange = () => {
+      this.applyShading(session);
+      this.invalidateScene();
+    };
+    const max = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    for (const { material } of session.model.materials) for (const t of texturesOf(material)) t.anisotropy = max;
+  }
+
+  /** İkinci modeli yana koyar (null: tek modele döner). Kamera ikisinde birlikte hareket eder. */
+  async setCompare(session: Session | null): Promise<void> {
+    if (session === this.session) session = null;
+    if (this.other === session) return;
+    this.other = session;
+    this.controls.zoomToCursor = !session;
+    this.applyAspect();
+    if (session) {
+      this.setSection(null);
+      this.otherLight ??= new Lighting(this.renderer, this.lighting.environments);
+      this.adopt(session);
+      this.refresh();
+      if (!session.warm) await this.prepare(session);
+    }
+    if (this.session) this.view('home', false);
+    this.invalidateScene();
+  }
+
+  /** Karşılaştırmada modeller gerçek boyutlarıyla mı, yoksa ekranı aynı doldurarak mı dursun? */
+  setTrueScale(on: boolean) {
+    this.trueScale = on;
+    if (this.other) this.fit();
+  }
+
+  /** Modelin ölçeği değişti: yalnızca iki model kendi ölçüsünde yan yana duruyorsa görüntüyü etkiler. */
+  rescaled() {
+    if (this.other && this.trueScale) this.fit();
+  }
+
+  /** Ekrandaki modeller, ışıkları ve yerleri. */
+  private panes(): { s: Session; light: Lighting; rect: Rect }[] {
+    if (!this.session) return [];
+    const r = this.sceneRect;
+    if (!this.other) return [{ s: this.session, light: this.lighting, rect: r }];
+    const width = Math.floor(r.width / 2);
+    return [
+      { s: this.session, light: this.lighting, rect: { ...r, width } },
+      { s: this.other, light: this.otherLight!, rect: { ...r, x: r.x + r.width - width, width } },
+    ];
   }
 
   /**
@@ -406,6 +472,7 @@ export class Viewer {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.lighting.ground.material);
     ground.receiveShadow = true;
     scene.add(light, light.target, ground, makeGrid(1));
+    for (const m of [this.lighting.mirror.mesh.material, this.lighting.contact.plane.material]) scene.add(new THREE.Mesh(ground.geometry, m));
     const color = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
     color.colorSpace = THREE.SRGBColorSpace;
     color.needsUpdate = true;
@@ -426,12 +493,13 @@ export class Viewer {
     await idle();
     if (this.session) return;
     this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.setRenderTarget(null);
     this.renderer.render(scene, camera); // Gölge ve arka plan programları yalnızca gerçek çizimde derlenir.
   }
 
   private async prepare(s: Session) {
     this.preparing = s;
-    const current = () => this.preparing === s && this.session === s;
+    const current = () => this.preparing === s && (this.session === s || this.other === s);
     try {
       const compiled = this.renderer.compileAsync(s.scene, this.camera);
       await this.upload(s, compiled, current);
@@ -533,36 +601,68 @@ export class Viewer {
 
   /** Ayarların tamamını etkin modele uygular. */
   refresh() {
-    const s = this.session;
-    if (!s) return;
+    if (!this.session) return;
     const o = this.settings;
     this.renderer.toneMappingExposure = o.exposure;
-    this.shading.setTheme(this.backdropIsDark());
-    this.lighting.apply(s, o.env, o.envRotation, o.shadow);
-    s.scene.background = this.background();
-    this.applyShading();
-    this.applyHelpers();
+    const dark = this.backdropIsDark();
+    this.shading.setTheme(dark);
+    const light: LightOptions = { env: o.env, rotation: o.envRotation, shadow: o.shadow, reflect: o.reflect, strength: dark ? 0.32 : 0.2 };
+    for (const { s, light: l } of this.panes()) {
+      l.apply(s, light);
+      s.scene.background = this.background();
+      this.applyShading(s);
+      this.applyHelpers(s);
+    }
     this.invalidateScene();
   }
 
   private background() {
     const key = this.settings.backdrop === 'auto' ? (this.dark ? 'dark' : 'light') : this.settings.backdrop;
     let t = this.backgrounds.get(key);
-    if (!t) this.backgrounds.set(key, (t = gradientTexture(BACKDROPS[key][0], BACKDROPS[key][1])));
+    if (!t) this.backgrounds.set(key, (t = backdropTexture(BACKDROPS[key][0], BACKDROPS[key][1])));
     return t;
   }
 
-  private applyShading() {
-    const s = this.session;
-    if (!s) return;
+  private applyShading(s: Session) {
     const { mode, channel, uvChannel } = this.settings;
     for (const mesh of meshesOf(s.model.content)) {
       mesh.material = this.shading.materialFor(mesh, mesh.userData.originalMaterial, mode, channel, uvChannel, s.model.textures.flipY);
     }
+    if (s === this.session) this.applySection(s);
   }
 
-  private applyHelpers() {
-    const s = this.session!;
+  // --- Kesit -------------------------------------------------------------------
+
+  setSection(section: Section | null) {
+    if (!section && !this.section) return;
+    this.section = section;
+    if (this.session) this.applySection(this.session);
+    this.invalidateScene(); // Atılan tarafın gölgesi de gitsin.
+  }
+
+  private applySection(s: Session) {
+    const { section, plane } = this;
+    if (section) {
+      const axis = 'xyz'.indexOf(section.axis);
+      const from = s.box.min.getComponent(axis);
+      const to = s.box.max.getComponent(axis);
+      const sign = section.flip ? 1 : -1;
+      // Uçlarda düzlem modelin yüzeyiyle çakışıp titremesin.
+      const at = from + (to - from) * (section.at * 1.004 - 0.002);
+      plane.normal.set(0, 0, 0).setComponent(axis, sign);
+      plane.constant = -sign * at;
+      placeOutline(this.frame3, s.box, axis, at);
+      s.helpers.add(this.frame3);
+    } else this.frame3.removeFromParent();
+    const planes = section ? [plane] : null;
+    const set = (m: THREE.Material) => Object.assign(m, { clippingPlanes: planes, clipShadows: true });
+    for (const mesh of meshesOf(s.model.content)) listOf(mesh.material).forEach(set);
+    set(this.highlight);
+    set(this.shading.overlay);
+    set(this.lighting.contact.depth);
+  }
+
+  private applyHelpers(s: Session) {
     const o = this.settings;
     if (!s.grid) {
       const cell = niceCell(s.sphere.radius);
@@ -607,7 +707,13 @@ export class Viewer {
     if (s.bounds) s.bounds.visible = o.bounds;
   }
 
+  /** Modelin duruşu değişti: ızgara, zemin ve sınırlar yeniden kurulur. */
   rebuildGround() {
+    this.setSection(null);
+    if (this.session?.bounds) {
+      this.session.helpers.remove(this.session.bounds);
+      this.session.bounds = null;
+    }
     if (this.session?.grid) {
       this.session.helpers.remove(this.session.grid);
       this.session.grid = null;
@@ -636,20 +742,23 @@ export class Viewer {
   private bindPicking(surface: HTMLElement) {
     let down: { x: number; y: number } | null = null;
     const ray = new THREE.Raycaster();
+    const point = new THREE.Vector2();
+    /** Karşılaştırmada yalnızca soldaki (etkin) model tıklanır. */
+    const inside = (e: MouseEvent) => !this.other || e.clientX - surface.getBoundingClientRect().left < this.panes()[0].rect.width;
     const hit = (e: MouseEvent) => {
       const s = this.session;
-      if (!s || this.preparing) return null;
+      if (!s || this.preparing || !inside(e)) return null;
       // Çift tıklama aynı noktayı üç kez sorar; kamera kıpırdamadıysa yanıt aynıdır.
       const known = this.lastHit;
       if (known && known.x === e.clientX && known.y === e.clientY) return known.hit;
       const r = surface.getBoundingClientRect();
-      const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-      ray.setFromCamera(p, this.camera);
+      point.set(((e.clientX - r.left) / this.panes()[0].rect.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      ray.setFromCamera(point, this.camera);
       const targets = meshesOf(s.model.content).filter((m) => {
         for (let o: THREE.Object3D | null = m; o; o = o.parent) if (!o.visible) return false;
         return true;
       });
-      const found = pick(targets, ray);
+      const found = pick(targets, ray, this.section && this.plane);
       this.lastHit = { x: e.clientX, y: e.clientY, hit: found };
       return found;
     };
@@ -660,15 +769,81 @@ export class Viewer {
       if (!down || e.button !== 0) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
       down = null;
-      if (moved > 4) return;
-      this.events.select?.(hit(e)?.object ?? null);
+      if (moved > 4 || !inside(e)) return;
+      const h = hit(e);
+      if (this.measuring) {
+        if (!h) return;
+        this.session!.measures.hover = null;
+        this.session!.measures.add(this.snap(h, e, surface));
+        this.events.measure?.();
+        return this.invalidate();
+      }
+      this.events.select?.(h?.object ?? null);
+    });
+    // Ölçerken imlecin altındaki nokta önceden gösterilir; kare başına en çok bir kez aranır.
+    let pending: PointerEvent | null = null;
+    surface.addEventListener('pointermove', (e) => {
+      if (!this.measuring || e.buttons) return;
+      if (!pending) {
+        requestAnimationFrame(() => {
+          const last = pending!;
+          pending = null;
+          const m = this.session?.measures;
+          if (!m || !this.measuring) return;
+          const h = hit(last);
+          if (!h && !m.hover) return;
+          m.hover = h ? this.snap(h, last, surface) : null;
+          m.update();
+          this.events.measure?.();
+          this.dirty = true;
+          this.wake();
+        });
+      }
+      pending = e;
     });
     surface.addEventListener('dblclick', (e) => {
+      if (this.measuring || !inside(e)) return;
       const h = hit(e);
       if (!h) return this.fit();
       // Çift tıklanan nokta dönüş merkezi olur.
       this.moveTo(this.controls.object.position.clone().add(h.point).sub(this.controls.target), h.point);
     });
+  }
+
+  /** İmlece yakın bir köşe varsa ölçüm noktası ona oturur. */
+  private snap(h: Hit, e: MouseEvent, surface: HTMLElement): THREE.Vector3 {
+    const r = surface.getBoundingClientRect();
+    const width = this.panes()[0].rect.width;
+    const v = new THREE.Vector3();
+    let best = h.point;
+    let near = 11;
+    for (const c of h.corners) {
+      v.copy(c).project(this.camera);
+      const d = Math.hypot(((v.x + 1) / 2) * width - (e.clientX - r.left), ((1 - v.y) / 2) * r.height - (e.clientY - r.top));
+      if (d < near) {
+        near = d;
+        best = c;
+      }
+    }
+    return best;
+  }
+
+  setMeasuring(on: boolean) {
+    this.measuring = on;
+    const m = this.session?.measures;
+    if (!m) return;
+    m.hover = null;
+    if (!on) m.start = null;
+    m.update();
+    this.invalidate();
+  }
+
+  /** Dünya noktasının sahne alanındaki yeri (piksel); kameranın arkasındaysa null. */
+  project(p: THREE.Vector3): { x: number; y: number } | null {
+    const pane = this.panes()[0];
+    if (!pane) return null;
+    const v = p.clone().project(this.camera);
+    return v.z > 1 ? null : { x: ((v.x + 1) / 2) * pane.rect.width, y: ((1 - v.y) / 2) * pane.rect.height };
   }
 
   // --- Kamera -----------------------------------------------------------------
@@ -707,14 +882,38 @@ export class Viewer {
     this.invalidate();
   }
 
+  private get aspect() {
+    return (this.sceneRect.width / (this.other ? 2 : 1)) / this.sceneRect.height;
+  }
+
+  private applyAspect() {
+    this.persp.aspect = this.aspect;
+    this.persp.updateProjectionMatrix();
+    this.setOrthoHeight(this.orthoCam.top);
+  }
+
   private setOrthoHeight(h: number) {
-    const a = this.sceneRect.width / this.sceneRect.height;
+    const a = this.aspect;
     Object.assign(this.orthoCam, { top: h, bottom: -h, left: -h * a, right: h * a });
     this.orthoCam.updateProjectionMatrix();
   }
 
   view(preset: ViewPreset, animate = true) {
-    this.frameBox(this.session?.box, new THREE.Vector3(...DIRECTIONS[preset]), animate);
+    const s = this.session;
+    if (!s) return;
+    this.aim(this.framePoints(s), s.box.getCenter(new THREE.Vector3()), new THREE.Vector3(...DIRECTIONS[preset]), animate);
+    s.fitted = this.aspect;
+  }
+
+  /** Yan panel açılıp alan daralınca, kamerasına dokunulmamış model yeniden sığdırılır. */
+  private refit() {
+    const s = this.session;
+    if (!s?.fitted || Math.abs(s.fitted - this.aspect) < 1e-3) return;
+    const w = this.tween;
+    const direction = w ? w.to.clone().sub(w.toT) : this.controls.object.position.clone().sub(this.controls.target);
+    this.tween = null;
+    this.aim(this.framePoints(s), s.box.getCenter(new THREE.Vector3()), direction, false);
+    s.fitted = this.aspect;
   }
 
   /** Seçili nesneyi, seçim yoksa modelin tamamını ekrana sığdırır. */
@@ -722,30 +921,22 @@ export class Viewer {
     const s = this.session;
     if (!s) return;
     const box = s.selected ? new THREE.Box3().setFromObject(s.selected) : s.box;
-    this.frameBox(box.isEmpty() ? s.box : box, this.controls.object.position.clone().sub(this.controls.target), true);
+    const whole = !s.selected || box.isEmpty();
+    const direction = this.controls.object.position.clone().sub(this.controls.target);
+    this.aim(whole ? this.framePoints(s) : corners(box), (whole ? s.box : box).getCenter(new THREE.Vector3()), direction, true);
+    s.fitted = whole ? this.aspect : 0;
   }
 
-  private frameBox(box: THREE.Box3 | undefined, direction: THREE.Vector3, animate: boolean) {
-    if (!box) return;
+  private aim(points: THREE.Vector3[], middle: THREE.Vector3, direction: THREE.Vector3, animate: boolean) {
     this.controls.object = this.camera;
     const dir = direction.normalize();
-    const center = box.getCenter(new THREE.Vector3());
-    const look = new THREE.Matrix4().lookAt(dir, new THREE.Vector3(), new THREE.Vector3(0, 1, 0));
-    const inv = new THREE.Matrix4().copy(look).invert();
-    const aspect = this.sceneRect.width / this.sceneRect.height;
-    const tanV = Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
-    const tanH = tanV * aspect;
-    let dist = 0;
-    let half = 0;
-    const p = new THREE.Vector3();
-    for (let i = 0; i < 8; i++) {
-      p.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).sub(center).applyMatrix4(inv);
-      dist = Math.max(dist, Math.abs(p.x) / tanH + p.z, Math.abs(p.y) / tanV + p.z);
-      half = Math.max(half, Math.abs(p.y), Math.abs(p.x) / aspect);
-    }
-    const margin = 1.14;
-    dist = Math.max(dist * margin, 1e-5);
-    if (this.camera === this.orthoCam) dist = Math.max(dist, box.getSize(p).length() * 1.5);
+    const tan = Math.tan(THREE.MathUtils.degToRad(this.persp.fov / 2));
+    const center = this.camera === this.orthoCam ? middle : centerIn(points, middle, dir, tan, this.aspect);
+    const fit = fitDistance(points, center, dir, tan, this.aspect);
+    const margin = 1.16;
+    const { half } = fit;
+    let dist = fit.distance * margin;
+    if (this.camera === this.orthoCam) dist = Math.max(dist, Math.max(...points.map((p) => p.distanceTo(center))) * 3);
     const to = center.clone().addScaledVector(dir, dist);
     if (animate) return this.moveTo(to, center, half * margin);
     this.controls.object.position.copy(to);
@@ -802,9 +993,8 @@ export class Viewer {
     this.uvRect = uv;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(width, height, false);
-    this.persp.aspect = scene.width / scene.height;
-    this.persp.updateProjectionMatrix();
-    this.setOrthoHeight(this.orthoCam.top);
+    this.applyAspect();
+    this.refit();
     if (uv) this.uv.resize(uv.width / uv.height);
     this.draw(); // Boyut değişince tuval silinir; titremeyi önlemek için hemen çiz.
   }
@@ -843,9 +1033,13 @@ export class Viewer {
     const r = this.renderer;
     const s = this.session;
     if (!s || this.preparing || this.sceneRect.width < 2) return;
+    this.bakeShadows();
+    this.captureReflections();
     r.setScissorTest(true);
-    this.viewport(this.sceneRect);
-    this.renderScene(s);
+    for (const pane of this.panes()) {
+      this.viewport(pane.rect);
+      this.renderScene(pane.s);
+    }
     if (this.uvRect) {
       this.viewport(this.uvRect);
       r.setClearColor(this.dark ? 0x1f2022 : 0xe3e5e8, 1);
@@ -854,16 +1048,71 @@ export class Viewer {
       r.render(this.uv.scene, this.uv.camera);
     }
     r.setScissorTest(false);
-    this.events.camera?.(this.controls.object.quaternion);
+    for (const fn of this.onDraw) fn(this.controls.object);
   }
 
-  private renderScene(s: Session) {
-    const cam = this.camera;
+  /** Gölgeler yalnızca model kıpırdayınca yenilenir; kamera hareketi onları değiştirmez. */
+  private bakeShadows() {
+    if (!this.shadowDirty) return;
+    this.shadowDirty = false;
+    if (!this.settings.shadow) return;
+    for (const { s, light } of this.panes()) {
+      light.key.shadow.needsUpdate = true;
+      // Oynayan ağır modelde temas gölgesi için ikinci bir geçiş yapılmaz.
+      if (!s.playing || s.stats.triangles < 1_500_000) light.contact.bake(s);
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Yandaki modelin boy oranı ve iki modelde birbirine denk gelen noktalar: gerçek boyda zemin, değilse merkez. */
+  private pairing(a: Session, b: Session) {
+    const real = this.trueScale && a.model.unit && b.model.unit;
+    const anchor = ({ sphere, box }: Session) => (real ? sphere.center.clone().setY(box.min.y) : sphere.center);
+    return { k: real ? a.model.unit! / b.model.unit! : b.sphere.radius / a.sphere.radius, from: anchor(a), to: anchor(b) };
+  }
+
+  /** Ekrana sığması gereken noktalar; karşılaştırmada yandaki model de hesaba katılır. */
+  private framePoints(s: Session): THREE.Vector3[] {
+    if (!this.other) return s.extremes;
+    const { k, from, to } = this.pairing(s, this.other);
+    return [...s.extremes, ...this.other.extremes.map((p) => p.clone().sub(to).divideScalar(k).add(from))];
+  }
+
+  /** Yandaki modelin kamerası: aynı yön, kendi merkezi ve boyu. */
+  private cameraFor(s: Session): THREE.PerspectiveCamera | THREE.OrthographicCamera {
+    const main = this.camera;
+    const a = this.session!;
+    if (s === a) return main;
+    const { k, from, to } = this.pairing(a, s);
+    const cam = main.clone();
+    cam.position.copy(main.position).sub(from).multiplyScalar(k).add(to);
+    if (cam instanceof THREE.OrthographicCamera) for (const e of ['left', 'right', 'top', 'bottom'] as const) cam[e] *= k;
+    return cam;
+  }
+
+  /** Yansımalar asıl çizimden önce, hepsi birden hazırlanır: tuvalin köşesini kullanırlar. */
+  private captureReflections() {
+    for (const { s, light, rect } of this.panes()) {
+      // Yansıma perspektif kameraya göre hesaplanır; kesitte ise yarım modelin altını göstermesi yanıltır.
+      light.mirror.mesh.visible = !this.settings.ortho && !this.section && light.reflects(s, this.settings.reflect);
+      const cam = this.sceneCamera(s);
+      if (cam instanceof THREE.PerspectiveCamera) light.mirror.capture(this.renderer, s, cam, rect.width, rect.height);
+    }
+  }
+
+  /** Modele göre yakın ve uzak sınırları ayarlanmış kamera. */
+  private sceneCamera(s: Session) {
+    const cam = this.cameraFor(s);
     const d = cam.position.distanceTo(s.sphere.center);
     const reach = s.sphere.radius;
     cam.near = this.settings.ortho ? -reach * 20 : Math.max(d - reach * 1.8, d * 0.002, reach * 1e-4);
     cam.far = d + reach * 24;
     cam.updateProjectionMatrix();
+    return cam;
+  }
+
+  private renderScene(s: Session) {
+    const cam = this.sceneCamera(s);
     this.renderer.render(s.scene, cam);
     if (this.settings.wire && this.settings.mode !== 'wire') this.renderOverlay(s, cam);
   }
@@ -896,17 +1145,22 @@ export class Viewer {
     this.select(null);
     r.setPixelRatio(Math.min(3, Math.max(2, ratio)));
     r.setSize(width, height, false);
-    r.setViewport(0, 0, width, height);
-    if (transparent) {
-      s.scene.background = null;
-      r.setClearColor(0x000000, 0);
-      s.helpers.traverse((o) => {
-        if (o === s.grid || o === this.lighting.ground) o.visible = false;
-      });
+    this.bakeShadows();
+    this.captureReflections();
+    const panes = this.panes();
+    r.setScissorTest(true);
+    for (const { s: x, light, rect } of panes) {
+      if (transparent) {
+        x.scene.background = null;
+        r.setClearColor(0x000000, 0);
+        for (const o of [x.grid, light.ground, light.mirror.mesh, light.contact.plane]) if (o) o.visible = false;
+      }
+      this.viewport({ ...rect, x: rect.x - this.sceneRect.x, y: 0 });
+      this.renderScene(x);
     }
-    this.renderScene(s);
+    r.setScissorTest(false);
     const blob = new Promise<Blob | null>((ok) => this.canvas.toBlob(ok, 'image/png'));
-    s.scene.background = bg;
+    for (const { s: x } of panes) x.scene.background = bg;
     r.setPixelRatio(ratio);
     r.setSize(size.x, size.y, false);
     this.select(selection);
@@ -924,7 +1178,13 @@ export class Viewer {
 
   disposeSession(s: Session) {
     if (this.session === s) this.session = null;
+    if (this.other === s) void this.setCompare(null);
     if (this.preparing === s) this.preparing = null;
+    // Işık ve zemin sekmeler arasında ortaktır; kapanan sahneyle birlikte silinmesin.
+    for (const l of [this.lighting, this.otherLight]) {
+      for (const o of l?.objects ?? []) if (o.parent === s.helpers) o.removeFromParent();
+    }
+    if (this.frame3.parent === s.helpers) this.frame3.removeFromParent();
     this.lastHit = null;
     this.uv.clear();
     s.dispose();
@@ -966,6 +1226,21 @@ function overlayClone(mesh: THREE.Mesh, material: THREE.Material): THREE.Mesh {
   h.userData.helper = true;
   h.raycast = () => {};
   return h;
+}
+
+/** Kesit düzleminin modelin sınırlarındaki çerçevesi. */
+function makeOutline() {
+  const g = new THREE.BufferGeometry().setFromPoints([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => new THREE.Vector3(x / 2, y / 2, 0)));
+  const o = new THREE.LineLoop(g, new THREE.LineBasicMaterial({ color: 0xff9d2e, transparent: true, opacity: 0.9, toneMapped: false }));
+  o.userData.helper = true;
+  return o;
+}
+
+function placeOutline(o: THREE.Object3D, box: THREE.Box3, axis: number, at: number) {
+  const size = box.getSize(new THREE.Vector3()).multiplyScalar(1.06);
+  box.getCenter(o.position).setComponent(axis, at);
+  o.rotation.set(axis === 1 ? Math.PI / 2 : 0, axis === 0 ? Math.PI / 2 : 0, 0);
+  o.scale.set(axis === 0 ? size.z : size.x, axis === 1 ? size.z : size.y, 1);
 }
 
 /** Modele uygun ızgara hücresi: 1, 2 ya da 5'in on katları. */

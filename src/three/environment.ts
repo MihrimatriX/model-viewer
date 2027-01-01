@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 export type EnvPreset = 'studio' | 'soft' | 'sun' | 'contrast';
 
@@ -12,7 +11,7 @@ export const ENV_PRESETS: { id: EnvPreset; label: string }[] = [
 
 /** Ana ışık şiddeti ve ortam çarpanı. */
 export const ENV_LIGHT: Record<EnvPreset, { key: number; ambient: number; color: number }> = {
-  studio: { key: 1.25, ambient: 0.62, color: 0xffffff },
+  studio: { key: 1.25, ambient: 0.72, color: 0xffffff },
   soft: { key: 0.5, ambient: 1.0, color: 0xffffff },
   sun: { key: 3.0, ambient: 0.8, color: 0xfff1dc },
   contrast: { key: 1.1, ambient: 0.9, color: 0xffffff },
@@ -45,8 +44,18 @@ function panel(x: number, y: number, z: number, w: number, h: number, power: num
 }
 
 function buildScene(preset: EnvPreset): THREE.Scene {
-  if (preset === 'studio') return new RoomEnvironment();
   const s = new THREE.Scene();
+  if (preset === 'studio') {
+    // Fotoğraf stüdyosu: tepede geniş yumuşak kutu, iki yanda uzun şerit, arkada kenar ışığı.
+    s.add(
+      sky(0xb9bcc2, 0x7d8087, 0x4a4c51, 0.5),
+      panel(0, 22, -3, 24, 9, 4.6),
+      panel(-24, 9, 7, 7, 26, 3.6),
+      panel(24, 11, 3, 6, 26, 3.0),
+      panel(6, 8, -26, 30, 5, 2.6),
+      panel(0, 7, 28, 22, 6, 1.5),
+    );
+  }
   if (preset === 'soft') s.add(sky(0xffffff, 0xdfe3e8, 0x8b8d92, 1.15));
   if (preset === 'sun') s.add(sky(0x5f93d6, 0xd9e4ee, 0x6d6353, 1.1), panel(18, 24, 14, 5, 5, 60, 0xfff0d6));
   if (preset === 'contrast') {
@@ -80,15 +89,13 @@ export class Environments {
   }
 }
 
-/** Banding'i önlemek için hafif grenli dikey geçiş. */
-export function gradientTexture(top: string, bottom: string): THREE.Texture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 512;
+/** Modelin arkasında aydınlanan, kenarlara doğru koyulaşan fon. Bantlaşmasın diye hafif grenlidir. */
+export function backdropTexture(center: string, edge: string): THREE.Texture {
+  const c = new OffscreenCanvas(640, 640);
   const g = c.getContext('2d')!;
-  const grad = g.createLinearGradient(0, 0, 0, c.height);
-  grad.addColorStop(0, top);
-  grad.addColorStop(1, bottom);
+  const grad = g.createRadialGradient(c.width * 0.5, c.height * 0.44, 0, c.width * 0.5, c.height * 0.5, c.width * 0.72);
+  grad.addColorStop(0, center);
+  grad.addColorStop(1, edge);
   g.fillStyle = grad;
   g.fillRect(0, 0, c.width, c.height);
   const img = g.getImageData(0, 0, c.width, c.height);
@@ -108,8 +115,7 @@ export function gradientTexture(top: string, bottom: string): THREE.Texture {
 export function checkerTexture(flipY: boolean): THREE.Texture {
   const n = 8;
   const cell = 128;
-  const c = document.createElement('canvas');
-  c.width = c.height = n * cell;
+  const c = new OffscreenCanvas(n * cell, n * cell);
   const g = c.getContext('2d')!;
   g.textAlign = 'center';
   g.textBaseline = 'middle';

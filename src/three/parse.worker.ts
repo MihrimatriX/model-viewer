@@ -5,7 +5,7 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
 import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-import { assetUrl } from './assets.ts';
+import { assetUrl, isAbsolute, useWebAssets } from './assets.ts';
 import { fbxMeta, parseFbxLinks, type FbxLink } from './fbxLinks.ts';
 import { prepareFbx, releaseFbx, type InflatePool } from './fbxFast.ts';
 import { materialLibraries, parseObj } from './objFast.ts';
@@ -18,6 +18,8 @@ export interface ParseRequest {
   base: string;
   name: string;
   ext: string;
+  /** Web sürümünde uygulamanın adresi. */
+  web: string | null;
 }
 export type ParseMessage =
   | { type: 'read'; bytes: number }
@@ -39,7 +41,7 @@ URL.createObjectURL = (blob) => `embedded:${blobs.push(blob as Blob) - 1}`;
 THREE.TextureLoader.prototype.load = function (this: THREE.TextureLoader, url: string) {
   const tex = new THREE.Texture();
   const full = this.manager.resolveURL(url);
-  const absolute = /^(blob|data|asset|embedded):/.test(full) || !this.path;
+  const absolute = isAbsolute(full) || !this.path;
   tex.userData.request = absolute ? full : this.path + full.replace(/\\/g, '/').replace(/^\.\//, '');
   return tex as never;
 };
@@ -117,6 +119,7 @@ const readers: Record<string, (buffer: ArrayBuffer, r: ParseRequest) => Result |
 const post = (m: ParseMessage, transfer: Transferable[] = []) => (self as unknown as Worker).postMessage(m, transfer);
 
 async function run(r: ParseRequest) {
+  if (r.web) useWebAssets(r.web);
   const res = await fetch(r.url).catch(() => null);
   if (!res?.ok) return post({ type: 'error', code: 'missing', message: '' });
   const buffer = await res.arrayBuffer();

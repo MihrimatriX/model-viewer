@@ -53,7 +53,7 @@ function start() {
       dir: THUMB_DIR,
       preload: PRELOAD,
       url: 'app://viewer/thumb.html',
-      notify: (file, record) => win?.webContents.send('thumb:done', file, record),
+      notify: (file, record, up) => win?.webContents.send('thumb:done', file, record, up),
     });
     registerIpc();
     createWindow();
@@ -144,11 +144,26 @@ function start() {
       await fs.promises.writeFile(r.filePath, Buffer.from(bytes));
       return r.filePath;
     });
+    ipcMain.handle('model:save', async (_e, bytes, near, name) => {
+      // Aynı adda bir GLB zaten varsa (çoğu arşivde vardır) onun üzerine yazmayı önermez.
+      const { dir, name: stem, ext } = path.parse(path.join(path.dirname(near), name));
+      let target = path.join(dir, stem + ext);
+      for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, `${stem.replace(/ \(\d+\)$/, '')} (${i})${ext}`);
+      const r = await dialog.showSaveDialog(win, {
+        title: 'GLB olarak kaydet',
+        defaultPath: target,
+        filters: [{ name: 'GLB modeli', extensions: ['glb'] }],
+      });
+      if (r.canceled) return null;
+      await fs.promises.writeFile(r.filePath, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+      return r.filePath;
+    });
     ipcMain.on('image:copy', (_e, bytes) => clipboard.writeImage(nativeImage.createFromBuffer(Buffer.from(bytes))));
     ipcMain.on('text:copy', (_e, text) => clipboard.writeText(text));
 
     ipcMain.handle('thumb:request', (_e, file) => thumbs.request(file));
     ipcMain.on('thumb:cancel', (_e, p) => thumbs.cancel(p));
+    ipcMain.on('thumb:hold', (_e, on) => thumbs.hold(on));
 
     ipcMain.on('window:theme', (_e, dark) => {
       win?.setTitleBarOverlay(overlay(dark));
