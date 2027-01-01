@@ -1,7 +1,7 @@
 {
   "name": "model-viewer",
   "productName": "Model Viewer",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "3B model arşivini hızlıca gezmek, ölçmek ve GLB olarak dışa aktarmak için görüntüleyici",
   "author": "Ahmet Faruk Uzunkaya",
