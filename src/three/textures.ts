@@ -6,6 +6,7 @@ import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { readPsd } from 'ag-psd';
+import { tr } from '../i18n.ts';
 import { assetPath, assetUrl, isAbsolute } from './assets.ts';
 import { baseName, findReferenced, type Packed } from './textureMatch.ts';
 
@@ -214,13 +215,13 @@ async function decodeInto(tex: THREE.Texture, buffer: ArrayBuffer, name: string,
       break;
     case 'PSD': {
       const psd = readPsd(buffer, { skipLayerImageData: true, skipThumbnail: true, useImageData: true });
-      if (!psd.imageData) throw new Error('PSD birleşik görüntü içermiyor');
+      if (!psd.imageData) throw new Error(tr('PSD birleşik görüntü içermiyor'));
       setData(psd.imageData as never, true);
       break;
     }
     case 'DDS': {
       const dds = new DDSLoader().parse(buffer, true) as unknown as { mipmaps: { width: number; height: number }[]; width: number; height: number; format: THREE.PixelFormat; mipmapCount: number; isCubemap: boolean };
-      if (!dds.format || dds.isCubemap) throw new Error('DDS türü desteklenmiyor');
+      if (!dds.format || dds.isCubemap) throw new Error(tr('DDS türü desteklenmiyor'));
       setCompressed(t, dds.mipmaps, dds.width, dds.height, dds.format);
       break;
     }

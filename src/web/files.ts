@@ -2,6 +2,7 @@
 // ters bölülü yollarla anılırlar: "Arabalar\Audi\a5.fbx". Dosyalar bilgisayardan çıkmaz.
 import FORMATS from '../../shared/formats.json';
 import { createScanner, extOf, IMAGE_EXT } from '../../shared/scan.mjs';
+import { tr } from '../i18n.ts';
 import * as db from './db.ts';
 
 // TypeScript'in DOM tanımlarında henüz olmayanlar (Chrome ve Edge).
@@ -235,7 +236,7 @@ export async function pickFiles(kind: 'models' | 'image'): Promise<string[]> {
   const exts = dots(kind === 'image' ? IMAGE_EXT : [...MODEL_EXT, ...IMAGE_EXT, 'mtl', 'bin']);
   if (!pickers.showOpenFilePicker) return addFiles((await inputFiles((i) => ((i.multiple = kind === 'models'), (i.accept = exts.join()))) ).map(fileLeaf));
   const picked = await unlessCancelled(
-    pickers.showOpenFilePicker({ id: kind, multiple: kind === 'models', types: [{ description: kind === 'image' ? 'Görseller' : '3B modeller ve texture’ları', accept: { 'application/octet-stream': exts } }] }),
+    pickers.showOpenFilePicker({ id: kind, multiple: kind === 'models', types: [{ description: kind === 'image' ? tr('Görseller') : tr('3B modeller ve texture’ları'), accept: { 'application/octet-stream': exts } }] }),
   );
   return addFiles((picked ?? []).map(liveLeaf));
 }

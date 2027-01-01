@@ -1,6 +1,7 @@
 // Modeli yükler, kartta görünen küçük resmi ve dönen kareleri çizer, belleği boşaltır.
 // Masaüstünde gizli pencerede, web'de worker'da çalışır.
 import * as THREE from 'three';
+import { canvasBlob, makeCanvas } from '../three/canvas.ts';
 import { loadModel } from '../three/load.ts';
 import type { Up } from '../three/orient.ts';
 import { Lighting, type LightOptions } from '../three/lighting.ts';
@@ -11,7 +12,7 @@ import { SPIN } from './spin.ts';
 const WIDTH = 576;
 const HEIGHT = 432;
 const ASPECT = WIDTH / HEIGHT;
-const canvas = new OffscreenCanvas(WIDTH, HEIGHT);
+const canvas = makeCanvas(WIDTH, HEIGHT);
 const renderer = createRenderer(canvas);
 renderer.setPixelRatio(1);
 renderer.setSize(WIDTH, HEIGHT, false);
@@ -25,7 +26,7 @@ const LIGHT: LightOptions = { env: 'studio', rotation: 0, shadow: true, reflect:
 const HOME = new THREE.Vector3(0.72, 0.42, 1).normalize();
 const UP = new THREE.Vector3(0, 1, 0);
 
-const capture = (c: OffscreenCanvas, quality: number) => c.convertToBlob({ type: 'image/webp', quality }).then((b) => b.arrayBuffer());
+const capture = (c: OffscreenCanvas, quality: number) => canvasBlob(c, 'image/webp', quality).then((b) => b.arrayBuffer());
 
 /** Işık ve gölge haritası ortak: dosyalar aynı anda okunur ama çizim sırayla yapılır. */
 let turn: Promise<unknown> = Promise.resolve();
@@ -78,7 +79,7 @@ async function draw(session: Session) {
   const image = await capture(canvas, 0.88);
   // Kareler tek tek çizilip ara verilir: ekran kartı kullanıcının açtığı modeli bekletmesin.
   const { width: w, height: h } = SPIN;
-  const sheet = new OffscreenCanvas(SPIN.columns * w, SPIN.rows * h);
+  const sheet = makeCanvas(SPIN.columns * w, SPIN.rows * h);
   const paper = sheet.getContext('2d')!;
   for (const [k, dir] of angles.entries()) {
     renderer.setViewport(0, 0, w, h);

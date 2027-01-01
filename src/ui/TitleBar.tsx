@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { LayoutGrid, Plus, Search, X } from 'lucide-react';
+import { tr } from '../i18n.ts';
 import { openPalette } from '../actions.ts';
 import { activate, closeOthers, closeTab, compareWith, openPaths, peeking, reload, useStore } from '../store.ts';
 import { openMenu, placeItems } from './bits.tsx';
@@ -16,14 +17,14 @@ export function TitleBar() {
 
   return (
     <header className="titlebar">
-      <button type="button" className="home" aria-label="Kütüphane" aria-pressed={library} onClick={() => activate(null)} title="Kütüphane (Ctrl+Home)">
+      <button type="button" className="home" aria-label={tr('Kütüphane')} aria-pressed={library} onClick={() => activate(null)} title={tr('Kütüphane (Ctrl+Home)')}>
         <LayoutGrid size={16} strokeWidth={1.75} aria-hidden />
-        <span>Kütüphane</span>
+        <span>{tr('Kütüphane')}</span>
       </button>
       <div
         className="tabs"
         role="tablist"
-        aria-label="Açık modeller"
+        aria-label={tr('Açık modeller')}
         ref={strip}
         onWheel={(e) => strip.current && (strip.current.scrollLeft += e.deltaY || e.deltaX)}
       >
@@ -41,11 +42,11 @@ export function TitleBar() {
             onAuxClick={(e) => e.button === 1 && closeTab(t.id)}
             onContextMenu={(e) =>
               openMenu(e, [
-                ...(active && t.id !== active ? [{ label: 'Açık modelle karşılaştır', run: () => compareWith(t.id) }] : []),
-                { label: 'Yeniden yükle', run: () => (activate(t.id), reload(t.id)) },
+                ...(active && t.id !== active ? [{ label: tr('Açık modelle karşılaştır'), run: () => compareWith(t.id) }] : []),
+                { label: tr('Yeniden yükle'), run: () => (activate(t.id), reload(t.id)) },
                 ...placeItems(t.path),
-                { label: 'Diğer sekmeleri kapat', run: () => closeOthers(t.id) },
-                { label: 'Kapat', run: () => closeTab(t.id) },
+                { label: tr('Diğer sekmeleri kapat'), run: () => closeOthers(t.id) },
+                { label: tr('Kapat'), run: () => closeTab(t.id) },
               ])
             }
           >
@@ -54,7 +55,7 @@ export function TitleBar() {
             <button
               type="button"
               className="tab-close"
-              aria-label={`${t.name} sekmesini kapat`}
+              aria-label={tr('{ad} sekmesini kapat', { ad: t.name })}
               onClick={(e) => {
                 e.stopPropagation();
                 closeTab(t.id);
@@ -66,12 +67,12 @@ export function TitleBar() {
           </div>
         ))}
       </div>
-      <button type="button" className="btn btn-icon add" title="Model aç (Ctrl+O)" aria-label="Model aç" onClick={async () => openPaths(await window.api.pickModels())}>
+      <button type="button" className="btn btn-icon add" title={tr('Model aç (Ctrl+O)')} aria-label={tr('Model aç')} onClick={async () => openPaths(await window.api.pickModels())}>
         <Plus size={16} aria-hidden />
       </button>
       <span className="grow" />
-      <button type="button" className="find" aria-label="Ara" onClick={() => openPalette()} title="Komut, sekme ya da model ara">
-        <Search size={13} aria-hidden /> <span>Ara</span> <kbd>Ctrl K</kbd>
+      <button type="button" className="find" aria-label={tr('Ara')} onClick={() => openPalette()} title={tr('Komut, sekme ya da model ara')}>
+        <Search size={13} aria-hidden /> <span>{tr('Ara')}</span> <kbd>Ctrl K</kbd>
       </button>
     </header>
   );

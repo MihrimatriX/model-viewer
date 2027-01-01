@@ -2,7 +2,7 @@
 
 **Türkçe** · [English](README.en.md)
 
-**3B model arşivini gezmek, ölçmek ve GLB'ye çevirmek için hızlı bir görüntüleyici.** FBX, OBJ, glTF, STEP ve BLEND dahil 56 biçimi açar. Windows'ta kurulur, aynı arayüz tarayıcıda da çalışır. Dosyaların cihazından çıkmaz; yerleri ve içerikleri değişmez.
+**3B model arşivini gezmek, ölçmek ve GLB'ye çevirmek için hızlı bir görüntüleyici.** FBX, OBJ, glTF, STEP ve BLEND dahil 56 biçimi açar. Windows'ta kurulur, aynı arayüz tarayıcıda da çalışır. Arayüzü Türkçe ve İngilizce. Dosyaların cihazından çıkmaz; yerleri ve içerikleri değişmez.
 
 **[Tarayıcıda aç](https://mihrimatrix.github.io/model-viewer/uygulama/)** · **[Örnek modelle dene](https://mihrimatrix.github.io/model-viewer/uygulama/?ornek)** · **[Windows için indir](https://github.com/MihrimatriX/model-viewer/releases)** · **[Tanıtım sayfası](https://mihrimatrix.github.io/model-viewer/)**
 
@@ -19,6 +19,8 @@
 
 Kurulum, model dosyalarının **Birlikte aç** listesine Model Viewer'ı ekler ama hiçbir uzantının varsayılan programını değiştirmez. Örneğin FBX'lerin çift tıklamayla burada açılması için: dosyaya sağ tıkla → Birlikte aç → Başka bir uygulama seç → Model Viewer → Her zaman.
 
+Yeni bir sürüm yayımlanınca sol alttaki sürüm numarasının yanında indirme düğmesi çıkar; kurulum ayarlarını ve etiketlerini korur. Uygulama bunun için açılışta GitHub'a son sürümün numarasını sorar, başka hiçbir şey için internete bağlanmaz. **Ayarlar → Yeni sürüm çıkınca haber ver** kutusundan kapatılabilir.
+
 Kurmak istemezsen [tarayıcıda aç](https://mihrimatrix.github.io/model-viewer/uygulama/); farkları [Web sürümü](#web-sürümü) bölümünde.
 
 ## Kullanım
@@ -27,6 +29,7 @@ Kurmak istemezsen [tarayıcıda aç](https://mihrimatrix.github.io/model-viewer/
 - **Klasör bırak:** kütüphaneye eklenir; alt klasörleriyle taranır ve küçük resimlerle listelenir.
 - **Texture bırak:** açık modele, dosya adına göre doğru kanala (renk, normal, roughness, metallic, AO…) uygulanır. Bu yalnızca görüntüyü etkiler, model dosyası değişmez.
 - Açık sekmeler ve ayarlar sonraki açılışta geri gelir.
+- **Dil ve tema:** sol alttaki **Ayarlar**'dan değişir. Dil ilk açılışta Windows'unkine, webde tarayıcınınkine uyar.
 
 Model dosyasında texture yolu bozuksa uygulama görseli modelin çevresindeki klasörlerde adından arar. Bulamadıklarını **Bilgi → Notlar** altında listeler.
 
@@ -35,7 +38,7 @@ Model dosyasında texture yolu bozuksa uygulama görseli modelin çevresindeki k
 - Aynı modelin farklı biçimleri tek kartta toplanır. Kartın üstündeki biçime basınca o dosya açılır; sağ tık menüsünden kartta hangisinin görüneceği seçilir.
 - Fare kartın üstünde durunca model döner. `Boşluk` ya da **Hızlı bak**, modeli sekme açmadan gösterir; ok tuşlarıyla sonrakine geçilir, `Enter` sekmeye çevirir.
 - Kartlar köşesindeki kutuyla (ya da `Shift` ile aralık olarak) seçilir; seçilenler etiketlenir, koleksiyona eklenir, ikisi yan yana karşılaştırılır. Kartlar soldaki koleksiyon ve etiket adlarına sürüklenebilir.
-- Arama ad ve klasöre bakar; `#spor` yazınca etikete bakar.
+- Arama ad ve klasöre bakar; `#spor` yazınca etikete bakar. Büyük küçük harf ve Türkçe harf ayırmaz: “sandalye isigi”, “Sandalye Işığı”nı bulur.
 
 Etiketler ve koleksiyonlar yalnızca uygulamada tutulur, dosyaların yeri ve adı değişmez. Uygulama dışında taşınan dosya etiketini kaybeder.
 
@@ -94,7 +97,7 @@ Ekranda görünen parçalar, malzemeler, texture'lar ve animasyonlar tek bir GLB
 Adresi: **https://mihrimatrix.github.io/model-viewer/uygulama/**
 
 - Modeller sunucuya yüklenmez; tarayıcı onları doğrudan cihazdan okur.
-- Bilgisayarda Chrome ve Edge eklenen klasörü hatırlar, yeni oturumda yeniden izin ister. Firefox ve Safari'de klasörler her açılışta yeniden eklenir.
+- Bilgisayarda Chrome ve Edge eklenen klasörü hatırlar, yeni oturumda yeniden izin ister; “her ziyarette izin ver” denirse bir daha sormaz. Chrome, Masaüstü ya da Belgeler klasörünün kendisini açtırmaz; içindeki bir klasörü seç. Firefox ve Safari'de klasörler her açılışta yeniden eklenir.
 - Tek başına bırakılan bir modelin texture'ları bulunamaz. Klasörünü bırak ya da texture'ları da birlikte seç.
 - “Klasörde göster” ve “Dosya yolunu kopyala” yoktur. `Ctrl+W`, `Ctrl+Tab` ve `Ctrl+Shift+T` tarayıcınındır.
 - Dar ekranda düzen tek sütuna iner. Büyük modellerde telefonun belleği yetmeyebilir.
@@ -138,11 +141,12 @@ npm run site        # _site/ içine tanıtım sayfasını ve web sürümünü bi
 | `src/library.ts` | Dosyaları modellere toplama, etiketler, arama |
 | `scripts/fbx-internals.mjs` | three.js'in FBX okuyucusunu hızlandırma için derlemede dışa açar; three.js güncellenince `npm test` çalıştır |
 | `src/ui/` | Arayüz |
+| `src/i18n.ts`, `src/en.ts` | Dil. Metinler kodda Türkçe yazılır, `tr('…')` ile İngilizcesi bulunur; eksik çeviriyi `npm test` yakalar |
 | `src/web/` | Web sürümü: tarayıcıda dosya erişimi, hizmet çalışanı (`sw.js`), küçük resimler |
 | `shared/scan.mjs`, `shared/thumbQueue.mjs` | Masaüstü ve webin ortak klasör tarama kuralları ve küçük resim sırası |
 | `public/workers/` | assimp, OpenCascade ve web-ifc ile dönüştürme |
 | `shared/formats.json` | Desteklenen biçimler; yeni biçim buraya eklenir |
-| `docs/` | Tanıtım sayfası; `scripts/site.mjs` biçim listesini ve indirme düğmesini yerleştirir |
+| `docs/` | Tanıtım sayfası, İngilizcesi `docs/en/` altında; `scripts/site.mjs` biçim listesini ve indirme düğmesini yerleştirir |
 | `.github/workflows/` | `pages.yml` siteyi yayımlar, `release.yml` sürüm etiketinden kurulum dosyası üretir |
 
 Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında, web sürümünde tarayıcının bu adrese ayırdığı alanda tutulur.
@@ -153,7 +157,7 @@ Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında, web sürümünde
 
 1. `npm version minor` ile sürümü artır, `surum-notlari/` içine aynı numarayla notunu yaz ve gönder: `git push --follow-tags`.
 2. GitHub kurulum dosyasını üretip **taslak** bir sürüme ekler. İndirip dene.
-3. Taslağı yayımla. Tanıtım sayfasındaki indirme düğmesi kendiliğinden yeni sürüme döner.
+3. Taslağı yayımla. Tanıtım sayfasındaki indirme düğmesi kendiliğinden yeni sürüme döner, kurulu uygulamalar yeni sürümü haber verir.
 
 ## Lisans
 

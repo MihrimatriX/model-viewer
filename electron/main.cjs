@@ -4,10 +4,27 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const files = require('./files.cjs');
 const { ThumbService } = require('./thumbs.cjs');
+const { findUpdate, PAGE } = require('./update.cjs');
 
 const DIST = path.join(__dirname, '..', 'dist');
 const PRELOAD = path.join(__dirname, 'preload.cjs');
 const TITLEBAR_HEIGHT = 40;
+
+/** Windows pencerelerinin yazıları: [Türkçe, İngilizce]. Arayüzün metinleri src/en.ts'te. */
+const TEXT = {
+  open: ['Model aç', 'Open model'],
+  models: ['3B modeller', '3D models'],
+  all: ['Tüm dosyalar', 'All files'],
+  folder: ['Arşiv klasörü ekle', 'Add archive folder'],
+  texture: ['Texture seç', 'Choose a texture'],
+  images: ['Görseller', 'Images'],
+  shot: ['Ekran görüntüsünü kaydet', 'Save screenshot'],
+  glb: ['GLB olarak kaydet', 'Save as GLB'],
+  glbModel: ['GLB modeli', 'GLB model'],
+};
+/** Seçilen dil; seçilmediyse Windows'un dili. */
+const language = () => ((readState().settings?.language ?? app.getLocale()).startsWith('tr') ? 'tr' : 'en');
+const say = (key) => TEXT[key][language() === 'tr' ? 0 : 1];
 
 // Testler kendi profiliyle çalışabilsin diye.
 if (process.env.MODEL_VIEWER_DATA) app.setPath('userData', process.env.MODEL_VIEWER_DATA);
@@ -111,32 +128,32 @@ function start() {
 
     ipcMain.handle('dialog:models', async () => {
       const r = await dialog.showOpenDialog(win, {
-        title: 'Model aç',
+        title: say('open'),
         properties: ['openFile', 'multiSelections'],
         filters: [
-          { name: '3B modeller', extensions: files.FORMATS.map((f) => f.ext) },
-          { name: 'Tüm dosyalar', extensions: ['*'] },
+          { name: say('models'), extensions: files.FORMATS.map((f) => f.ext) },
+          { name: say('all'), extensions: ['*'] },
         ],
       });
       return r.canceled ? [] : r.filePaths;
     });
     ipcMain.handle('dialog:folder', async () => {
-      const r = await dialog.showOpenDialog(win, { title: 'Arşiv klasörü ekle', properties: ['openDirectory', 'multiSelections'] });
+      const r = await dialog.showOpenDialog(win, { title: say('folder'), properties: ['openDirectory', 'multiSelections'] });
       return r.canceled ? [] : r.filePaths;
     });
     ipcMain.handle('dialog:image', async (_e, near) => {
       const r = await dialog.showOpenDialog(win, {
-        title: 'Texture seç',
+        title: say('texture'),
         defaultPath: near ? path.dirname(near) : undefined,
         properties: ['openFile'],
-        filters: [{ name: 'Görseller', extensions: [...files.IMAGE_EXT] }],
+        filters: [{ name: say('images'), extensions: [...files.IMAGE_EXT] }],
       });
       return r.canceled ? null : r.filePaths[0];
     });
 
     ipcMain.handle('image:save', async (_e, bytes, name) => {
       const r = await dialog.showSaveDialog(win, {
-        title: 'Ekran görüntüsünü kaydet',
+        title: say('shot'),
         defaultPath: path.join(app.getPath('pictures'), name),
         filters: [{ name: 'PNG', extensions: ['png'] }],
       });
@@ -150,9 +167,9 @@ function start() {
       let target = path.join(dir, stem + ext);
       for (let i = 2; fs.existsSync(target); i++) target = path.join(dir, `${stem.replace(/ \(\d+\)$/, '')} (${i})${ext}`);
       const r = await dialog.showSaveDialog(win, {
-        title: 'GLB olarak kaydet',
+        title: say('glb'),
         defaultPath: target,
-        filters: [{ name: 'GLB modeli', extensions: ['glb'] }],
+        filters: [{ name: say('glbModel'), extensions: ['glb'] }],
       });
       if (r.canceled) return null;
       await fs.promises.writeFile(r.filePath, Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
@@ -169,6 +186,15 @@ function start() {
       win?.setTitleBarOverlay(overlay(dark));
       win?.setBackgroundColor(dark ? '#1d1e20' : '#e9eaec');
     });
+    ipcMain.on('language:get', (e) => (e.returnValue = language()));
+    ipcMain.on('language:set', (_e, lang) => {
+      const state = readState();
+      writeState({ ...state, settings: { ...state.settings, language: lang } });
+      rendererReady = false;
+      win?.webContents.reload();
+    });
+    ipcMain.handle('update:check', () => findUpdate(net.fetch, app.getVersion()));
+    ipcMain.on('update:open', () => shell.openExternal(PAGE));
     ipcMain.on('renderer:ready', () => {
       rendererReady = true;
       const list = pendingOpen;

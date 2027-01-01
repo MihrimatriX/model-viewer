@@ -1,6 +1,8 @@
 // Ham RGBA'yı JPEG, PNG ya da WebP'ye çevirir. Tuval saydam piksellerin rengini sildiği için saydamlık içeren
 // görseller ayrıca ele alınır; yoksa yaprak ve çıkartmaların kenarında koyu çizgiler oluşur.
 
+import { canvasBlob, makeCanvas } from './canvas.ts';
+
 export interface Encoded {
   bytes: Uint8Array<ArrayBuffer>;
   mime: string;
@@ -14,21 +16,25 @@ export function hasAlpha(px: Uint8Array): boolean {
   return false;
 }
 
-async function viaCanvas(px: Pixels, width: number, height: number, mime: string, quality: number): Promise<Pixels> {
-  const canvas = new OffscreenCanvas(width, height);
+async function viaCanvas(px: Pixels, width: number, height: number, mime: string, quality: number): Promise<Encoded> {
+  const canvas = makeCanvas(width, height);
   canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(px.buffer, px.byteOffset, px.byteLength), width, height), 0, 0);
-  const blob = await canvas.convertToBlob({ type: mime, quality });
-  return new Uint8Array(await blob.arrayBuffer());
+  const blob = await canvasBlob(canvas, mime, quality);
+  return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: blob.type };
 }
+
+/** Safari tuvalden WebP yazamaz, sormadan PNG verir; orada standart biçimlere dönülür. */
+let webpWriter: Promise<boolean> | undefined;
+const writesWebp = () => (webpWriter ??= canvasBlob(makeCanvas(1, 1), 'image/webp', 0.8).then((b) => b.type === 'image/webp', () => false));
 
 export async function encodePixels(px: Pixels, width: number, height: number, webp: boolean, kind: 'color' | 'normal' | 'data'): Promise<Encoded> {
   const clear = hasAlpha(px);
   const quality = kind === 'normal' ? 0.93 : kind === 'data' ? 0.9 : webp ? 0.84 : 0.92;
   if (!clear) {
-    const mime = webp ? 'image/webp' : 'image/jpeg';
-    return { bytes: await viaCanvas(px, width, height, mime, quality), mime };
+    const file = await viaCanvas(px, width, height, webp ? 'image/webp' : 'image/jpeg', quality);
+    return webp && file.mime !== 'image/webp' ? viaCanvas(px, width, height, 'image/jpeg', quality) : file;
   }
-  if (!webp) return { bytes: await encodePng(px, width, height), mime: 'image/png' };
+  if (!webp || !(await writesWebp())) return { bytes: await encodePng(px, width, height), mime: 'image/png' };
 
   const mask: Pixels = new Uint8Array(px.length);
   const solid: Pixels = px.slice();
@@ -37,7 +43,7 @@ export async function encodePixels(px: Pixels, width: number, height: number, we
     solid[i] = 255;
   }
   const [color, alpha] = await Promise.all([viaCanvas(solid, width, height, 'image/webp', quality), viaCanvas(mask, width, height, 'image/webp', quality)]);
-  return { bytes: joinWebp(color, alpha, width, height), mime: 'image/webp' };
+  return { bytes: joinWebp(color.bytes, alpha.bytes, width, height), mime: 'image/webp' };
 }
 
 // --- WebP ------------------------------------------------------------------------

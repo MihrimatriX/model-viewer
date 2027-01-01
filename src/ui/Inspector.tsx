@@ -4,6 +4,7 @@ import { ArrowUpDown, ChevronRight, CircleAlert, Copy, Eye, EyeOff, FolderOpen, 
 import { activeSession, formatsOf, selectObject, setTexture, setUp, switchFormat, tagFiles, toggleFavorite, touch, useStore, viewer, type PanelTab, type Tab } from '../store.ts';
 import { idOf } from '../library.ts';
 import { bytes, num } from '../format.ts';
+import { fold, tr } from '../i18n.ts';
 import { isWeb } from '../platform.ts';
 import { formatOf } from '../three/load.ts';
 import { texturePreview } from '../three/textures.ts';
@@ -16,9 +17,9 @@ import { Dimensions } from './Scale.tsx';
 import { Tag, TagEditor } from './Tags.tsx';
 
 const TABS: { id: PanelTab; label: string }[] = [
-  { id: 'info', label: 'Bilgi' },
-  { id: 'scene', label: 'Sahne' },
-  { id: 'materials', label: 'Malzeme' },
+  { id: 'info', label: tr('Bilgi') },
+  { id: 'scene', label: tr('Sahne') },
+  { id: 'materials', label: tr('Malzeme') },
 ];
 
 export function Inspector() {
@@ -27,7 +28,7 @@ export function Inspector() {
   useStore((s) => s.active);
   const session = activeSession();
   return (
-    <aside className="inspector" aria-label="Model ayrıntıları">
+    <aside className="inspector" aria-label={tr('Model ayrıntıları')}>
       <div className="panel-tabs" role="tablist">
         {TABS.map((t) => (
           <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => useStore.setState({ panelTab: t.id })}>
@@ -56,9 +57,9 @@ function InfoPanel({ session }: { session: Session }) {
         <h2 title={file.path}>{file.name}</h2>
         <p>{formatOf(file.ext)?.name} · {bytes(file.size)}</p>
         <div className="actions">
-          <IconButton icon={Star} label={favorite ? 'Favorilerden çıkar' : 'Favorilere ekle'} active={favorite} className="fav" onClick={() => toggleFavorite(recent ?? { ...file, mtime: 0 })} />
-          {!isWeb && <IconButton icon={FolderOpen} label="Klasörde göster" onClick={() => window.api.reveal(file.path)} />}
-          {!isWeb && <IconButton icon={Copy} label="Dosya yolunu kopyala" onClick={() => window.api.copyText(file.path)} />}
+          <IconButton icon={Star} label={favorite ? tr('Favorilerden çıkar') : tr('Favorilere ekle')} active={favorite} className="fav" onClick={() => toggleFavorite(recent ?? { ...file, mtime: 0 })} />
+          {!isWeb && <IconButton icon={FolderOpen} label={tr('Klasörde göster')} onClick={() => window.api.reveal(file.path)} />}
+          {!isWeb && <IconButton icon={Copy} label={tr('Dosya yolunu kopyala')} onClick={() => window.api.copyText(file.path)} />}
         </div>
         <FileLabels tab={file} />
       </section>
@@ -66,68 +67,68 @@ function InfoPanel({ session }: { session: Session }) {
       {selected && (
         <section className="selection">
           <h3>
-            Seçili parça
-            <button type="button" className="link" onClick={() => selectObject(null)}>Bırak</button>
+            {tr('Seçili parça')}
+            <button type="button" className="link" onClick={() => selectObject(null)}>{tr('Bırak')}</button>
           </h3>
           <dl>
-            <Row label="Ad">{selected.name || 'Adsız'}</Row>
-            <Row label="Üçgen">{num(selTris)}</Row>
-            {isMesh(selected) && <Row label="Vertex">{num(selected.geometry.attributes.position?.count ?? 0)}</Row>}
-            {isMesh(selected) && <Row label="UV kanalı">{uvNames(selected.geometry).length || 'Yok'}</Row>}
+            <Row label={tr('Ad')}>{selected.name || tr('Adsız')}</Row>
+            <Row label={tr('Üçgen')}>{num(selTris)}</Row>
+            {isMesh(selected) && <Row label={tr('Vertex')}>{num(selected.geometry.attributes.position?.count ?? 0)}</Row>}
+            {isMesh(selected) && <Row label={tr('UV kanalı')}>{uvNames(selected.geometry).length || tr('Yok')}</Row>}
           </dl>
         </section>
       )}
 
       <section>
-        <h3>Geometri</h3>
+        <h3>{tr('Geometri')}</h3>
         <dl>
-          {s.triangles > 0 && <Row label="Üçgen">{num(s.triangles)}</Row>}
-          {s.vertices > 0 && <Row label="Vertex">{num(s.vertices)}</Row>}
-          {s.points > 0 && <Row label="Nokta">{num(s.points)}</Row>}
-          {s.lines > 0 && <Row label="Çizgi">{num(s.lines)}</Row>}
-          <Row label="Mesh">{num(s.meshes)}</Row>
-          <Row label="Nesne">{num(s.nodes)}</Row>
-          <Row label="Çizim çağrısı">{num(s.drawCalls)}</Row>
-          <Row label="UV kanalı">{s.uvChannels || 'Yok'}</Row>
-          <Row label="Vertex rengi">{s.vertexColors ? 'Var' : 'Yok'}</Row>
+          {s.triangles > 0 && <Row label={tr('Üçgen')}>{num(s.triangles)}</Row>}
+          {s.vertices > 0 && <Row label={tr('Vertex')}>{num(s.vertices)}</Row>}
+          {s.points > 0 && <Row label={tr('Nokta')}>{num(s.points)}</Row>}
+          {s.lines > 0 && <Row label={tr('Çizgi')}>{num(s.lines)}</Row>}
+          <Row label={tr('Mesh')}>{num(s.meshes)}</Row>
+          <Row label={tr('Nesne')}>{num(s.nodes)}</Row>
+          <Row label={tr('Çizim çağrısı')}>{num(s.drawCalls)}</Row>
+          <Row label={tr('UV kanalı')}>{s.uvChannels || tr('Yok')}</Row>
+          <Row label={tr('Vertex rengi')}>{s.vertexColors ? tr('Var') : tr('Yok')}</Row>
         </dl>
       </section>
 
       <section>
-        <h3>Ölçüler</h3>
+        <h3>{tr('Ölçüler')}</h3>
         <Dimensions session={session} />
         <UpAxis session={session} />
       </section>
 
       <section>
-        <h3>Malzeme ve texture</h3>
+        <h3>{tr('Malzeme ve texture')}</h3>
         <dl>
-          <Row label="Malzeme">{num(s.materials)}</Row>
-          <Row label="Texture">{num(s.textures)}</Row>
-          {s.textures > 0 && <Row label="En büyük texture">{num(s.maxTexture)} px</Row>}
-          {s.textures > 0 && <Row label="Ekran kartı belleği">≈ {bytes(s.textureBytes)}</Row>}
+          <Row label={tr('Malzeme')}>{num(s.materials)}</Row>
+          <Row label={tr('Texture')}>{num(s.textures)}</Row>
+          {s.textures > 0 && <Row label={tr('En büyük texture')}>{num(s.maxTexture)} px</Row>}
+          {s.textures > 0 && <Row label={tr('Ekran kartı belleği')}>≈ {bytes(s.textureBytes)}</Row>}
         </dl>
       </section>
 
       {(s.clips > 0 || s.bones > 0 || s.morphs > 0) && (
         <section>
-          <h3>Animasyon</h3>
+          <h3>{tr('Animasyon')}</h3>
           <dl>
-            {s.clips > 0 && <Row label="Animasyon">{num(s.clips)}</Row>}
-            {s.bones > 0 && <Row label="Kemik">{num(s.bones)}</Row>}
-            {s.skinned > 0 && <Row label="Kemiğe bağlı mesh">{num(s.skinned)}</Row>}
-            {s.morphs > 0 && <Row label="Blend shape">{num(s.morphs)}</Row>}
+            {s.clips > 0 && <Row label={tr('Animasyon')}>{num(s.clips)}</Row>}
+            {s.bones > 0 && <Row label={tr('Kemik')}>{num(s.bones)}</Row>}
+            {s.skinned > 0 && <Row label={tr('Kemiğe bağlı mesh')}>{num(s.skinned)}</Row>}
+            {s.morphs > 0 && <Row label={tr('Blend shape')}>{num(s.morphs)}</Row>}
           </dl>
         </section>
       )}
 
       {session.checks.length > 0 && (
         <section>
-          <h3>Notlar</h3>
+          <h3>{tr('Notlar')}</h3>
           <ul className="checks">
             {session.checks.map((c) => (
               <li key={c.title} className={c.level}>
-                {c.level === 'warn' ? <CircleAlert size={15} aria-label="Uyarı" /> : <Info size={15} aria-label="Bilgi" />}
+                {c.level === 'warn' ? <CircleAlert size={15} aria-label={tr('Uyarı')} /> : <Info size={15} aria-label={tr('Bilgi')} />}
                 {c.detail?.length ? (
                   <details>
                     <summary>{c.title}</summary>
@@ -144,11 +145,11 @@ function InfoPanel({ session }: { session: Session }) {
 
       {(session.model.meta.length > 0 || s.lights > 0 || s.cameras > 0) && (
         <section>
-          <h3>Dosya</h3>
+          <h3>{tr('Dosya')}</h3>
           <dl>
             {session.model.meta.map(([k, v]) => <Row key={k} label={k}>{v}</Row>)}
-            {s.lights > 0 && <Row label="Işık">{s.lights} (kapalı)</Row>}
-            {s.cameras > 0 && <Row label="Kamera">{s.cameras}</Row>}
+            {s.lights > 0 && <Row label={tr('Işık')}>{tr('{n} (kapalı)', { n: s.lights })}</Row>}
+            {s.cameras > 0 && <Row label={tr('Kamera')}>{s.cameras}</Row>}
           </dl>
         </section>
       )}
@@ -166,7 +167,7 @@ function FileLabels({ tab }: { tab: Tab }) {
   return (
     <>
       {formats.length > 1 && (
-        <div className="formats" role="radiogroup" aria-label="Biçim">
+        <div className="formats" lang="en" role="radiogroup" aria-label={tr('Biçim')}>
           {formats.map((f) => (
             <button key={f.path} type="button" role="radio" aria-checked={idOf(f.path) === idOf(tab.path)} title={`${f.name} · ${bytes(f.size)}`} onClick={() => switchFormat(f.path)}>
               {f.ext}
@@ -176,16 +177,16 @@ function FileLabels({ tab }: { tab: Tab }) {
       )}
       <div className="tags">
         {tags?.map((t) => (
-          <Tag key={t} tag={t} title="Etiketi kaldır" onClick={() => tagFiles(files, t)}>
+          <Tag key={t} tag={t} title={tr('Etiketi kaldır')} onClick={() => tagFiles(files, t)}>
             <X size={11} aria-hidden />
           </Tag>
         ))}
         <Popover
-          label="Etiketler"
+          label={tr('Etiketler')}
           align="start"
           trigger={(open, toggle) => (
             <button type="button" className="btn mini" aria-pressed={open} onClick={toggle}>
-              <Plus size={12} aria-hidden /> Etiket
+              <Plus size={12} aria-hidden /> {tr('Etiket')}
             </button>
           )}
         >
@@ -204,16 +205,16 @@ function UpAxis({ session }: { session: Session }) {
   return (
     <>
       <div className="field inline">
-        <span>Yukarı eksen</span>
+        <span>{tr('Yukarı eksen')}</span>
         <span className="group">
-          <Segmented label="Yukarı eksen" value={up[1] as 'x' | 'y' | 'z'} options={UP_AXES} onChange={(v) => setUp(`+${v}` as Up)} />
-          <IconButton icon={ArrowUpDown} label="Baş aşağı çevir" onClick={() => setUp(flipUp(up))} />
+          <Segmented label={tr('Yukarı eksen')} value={up[1] as 'x' | 'y' | 'z'} options={UP_AXES} onChange={(v) => setUp(`+${v}` as Up)} />
+          <IconButton icon={ArrowUpDown} label={tr('Baş aşağı çevir')} onClick={() => setUp(flipUp(up))} />
         </span>
       </div>
       {upOrigin !== 'file' && (
         <p className="note">
-          {upOrigin === 'auto' ? 'Dosyada yanlış duruyordu, doğrultuldu. Yanlışsa buradan değiştir.' : 'Bu dosya için senin seçtiğin yön hatırlanıyor.'}
-          {upOrigin === 'manual' && <button type="button" className="link" onClick={() => setUp(null)}>Otomatiğe dön</button>}
+          {upOrigin === 'auto' ? tr('Dosyada yanlış duruyordu, doğrultuldu. Yanlışsa buradan değiştir.') : tr('Bu dosya için senin seçtiğin yön hatırlanıyor.')}
+          {upOrigin === 'manual' && <button type="button" className="link" onClick={() => setUp(null)}>{tr('Otomatiğe dön')}</button>}
         </p>
       )}
     </>
@@ -251,12 +252,12 @@ function ScenePanel({ session }: { session: Session }) {
 
   const rows = useMemo(() => {
     const out: { o: THREE.Object3D; depth: number; kids: boolean }[] = [];
-    const q = query.trim().toLocaleLowerCase('tr');
+    const q = fold(query.trim());
     const walk = (o: THREE.Object3D, depth: number) => {
       if (isHelper(o)) return;
       const kids = o.children.some((c) => !isHelper(c));
       if (q) {
-        if ((o.name || '').toLocaleLowerCase('tr').includes(q)) out.push({ o, depth: 0, kids: false });
+        if (fold(o.name || '').includes(q)) out.push({ o, depth: 0, kids: false });
         o.children.forEach((c) => walk(c, depth));
         return;
       }
@@ -280,7 +281,7 @@ function ScenePanel({ session }: { session: Session }) {
     <div className="scene-panel">
       <label className="search">
         <Search size={14} aria-hidden />
-        <input type="search" placeholder="Nesne ara" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Nesne ara" />
+        <input type="search" placeholder={tr('Nesne ara')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={tr('Nesne ara')} />
       </label>
       {(selected || session.isolated) && (
         <div className="scene-actions">
@@ -293,7 +294,7 @@ function ScenePanel({ session }: { session: Session }) {
               touch();
             }}
           >
-            {session.isolated ? 'Tümünü göster' : 'Yalnızca seçileni göster'}
+            {session.isolated ? tr('Tümünü göster') : tr('Yalnızca seçileni göster')}
           </button>
         </div>
       )}
@@ -318,7 +319,7 @@ function ScenePanel({ session }: { session: Session }) {
                 <button
                   type="button"
                   className={`twist ${open.has(o.uuid) ? 'open' : ''}`}
-                  aria-label="Aç / kapat"
+                  aria-label={tr('Aç / kapat')}
                   onClick={(e) => {
                     e.stopPropagation();
                     const next = new Set(open);
@@ -332,12 +333,12 @@ function ScenePanel({ session }: { session: Session }) {
                 <i className="twist" />
               )}
               <span className={`kind ${kindOf(o)}`} />
-              <span className="tree-name">{o.name || 'Adsız'}</span>
+              <span className="tree-name">{o.name || tr('Adsız')}</span>
               {isMesh(o) && <small>{num(trianglesOf(o))}</small>}
               <button
                 type="button"
                 className="eye"
-                aria-label={o.visible ? 'Gizle' : 'Göster'}
+                aria-label={o.visible ? tr('Gizle') : tr('Göster')}
                 onClick={(e) => {
                   e.stopPropagation();
                   o.visible = !o.visible;
@@ -353,9 +354,9 @@ function ScenePanel({ session }: { session: Session }) {
         </div>
       </div>
       <div className="legend">
-        <span><i className="kind mesh" /> Mesh</span>
-        <span><i className="kind bone" /> Kemik</span>
-        <span><i className="kind group" /> Grup</span>
+        <span><i className="kind mesh" /> {tr('Mesh')}</span>
+        <span><i className="kind bone" /> {tr('Kemik')}</span>
+        <span><i className="kind group" /> {tr('Grup')}</span>
       </div>
     </div>
   );
@@ -384,7 +385,7 @@ function initiallyOpen(root: THREE.Object3D) {
 
 // --- Malzemeler --------------------------------------------------------------------
 
-const ORIGIN = { embedded: 'dosyaya gömülü', file: 'dosya yolundan', found: 'klasörde bulundu', auto: 'adından eşleşti', manual: 'elle atandı' };
+const ORIGIN = { embedded: tr('dosyaya gömülü'), file: tr('dosya yolundan'), found: tr('klasörde bulundu'), auto: tr('adından eşleşti'), manual: tr('elle atandı') };
 const previews = new WeakMap<THREE.Texture, string | null>();
 
 function preview(t: THREE.Texture) {
@@ -402,7 +403,7 @@ function MaterialsPanel({ session }: { session: Session }) {
     setOpen(current);
     document.getElementById(`mat-${current}`)?.scrollIntoView({ block: 'nearest' });
   }, [current]);
-  if (!materials.length) return <p className="empty">Bu dosyada malzeme yok.</p>;
+  if (!materials.length) return <p className="empty">{tr('Bu dosyada malzeme yok.')}</p>;
   return (
     <div className="panel-scroll materials">
       {materials.map((m) => (
@@ -417,7 +418,7 @@ function MaterialsPanel({ session }: { session: Session }) {
           }}
         />
       ))}
-      <p className="hint">Görsel dosyalarını modelin üstüne bırakırsan adlarına göre doğru kanala yerleşir.</p>
+      <p className="hint">{tr('Görsel dosyalarını modelin üstüne bırakırsan adlarına göre doğru kanala yerleşir.')}</p>
     </div>
   );
 }
@@ -443,7 +444,7 @@ function Material({ entry, session, open, toggle }: { entry: MaterialEntry; sess
       <button type="button" className="material-head" aria-expanded={open} onClick={toggle}>
         <span className="swatch" style={thumb ? { backgroundImage: `url(${thumb})` } : { background: color }} />
         <span className="material-name">{entry.name}</span>
-        <small>{entry.meshes.length} mesh</small>
+        <small>{tr('{n} mesh', { n: entry.meshes.length })}</small>
         <ChevronRight size={14} aria-hidden />
       </button>
       {open && (
@@ -458,13 +459,13 @@ function Material({ entry, session, open, toggle }: { entry: MaterialEntry; sess
                 <button
                   type="button"
                   className="slot-main"
-                  title={info?.path ?? 'UV açılımında göster'}
+                  title={info?.path ?? tr('UV açılımında göster')}
                   onClick={() => useStore.setState({ uvOpen: true, uvMaterial: entry.id, uvTexture: slot })}
                 >
                   <span className="slot-thumb" style={src ? { backgroundImage: `url(${src})` } : undefined} />
                   <span className="slot-text">
                     <b>{label}</b>
-                    <span>{info?.name || t.name || 'Gömülü texture'}</span>
+                    <span>{info?.name || t.name || tr('Gömülü texture')}</span>
                     <small>{[img?.width && `${img.width}×${img.height}`, info?.format, ORIGIN[info?.origin ?? 'embedded']].filter(Boolean).join(' · ')}</small>
                   </span>
                 </button>
@@ -472,7 +473,7 @@ function Material({ entry, session, open, toggle }: { entry: MaterialEntry; sess
                   <button
                     type="button"
                     className="btn mini"
-                    title="Yeşil kanalı çevir (OpenGL / DirectX)"
+                    title={tr('Yeşil kanalı çevir (OpenGL / DirectX)')}
                     onClick={() => {
                       m.normalScale.y *= -1;
                       changed();
@@ -483,7 +484,7 @@ function Material({ entry, session, open, toggle }: { entry: MaterialEntry; sess
                 )}
                 <IconButton
                   icon={X}
-                  label={`${label} texture’ını kaldır`}
+                  label={tr('{ad} texture’ını kaldır', { ad: label })}
                   onClick={() => {
                     clearSlot(m, slot);
                     changed();
@@ -495,21 +496,21 @@ function Material({ entry, session, open, toggle }: { entry: MaterialEntry; sess
           {editable && (
             <div className="add-slots">
               {SLOTS.filter(({ slot }) => !m[slot]).map(({ slot, label }) => (
-                <button key={slot} type="button" title={`${label} texture’ı seç`} onClick={() => pick(slot)}>
+                <button key={slot} type="button" title={tr('{ad} texture’ı seç', { ad: label })} onClick={() => pick(slot)}>
                   <ImagePlus size={13} aria-hidden /> {label}
                 </button>
               ))}
             </div>
           )}
           <div className="field inline">
-            <span>Saydamlık</span>
+            <span>{tr('Saydamlık')}</span>
             <Segmented<AlphaMode>
-              label="Saydamlık"
+              label={tr('Saydamlık')}
               value={alphaMode(m)}
               options={[
-                { id: 'opaque', label: 'Kapalı' },
-                { id: 'cutout', label: 'Kesme', title: 'Yaprak, saç, tel örgü gibi keskin kenarlar' },
-                { id: 'blend', label: 'Karışım', title: 'Cam gibi yarı saydam yüzeyler' },
+                { id: 'opaque', label: tr('Kapalı') },
+                { id: 'cutout', label: tr('Kesme'), title: tr('Yaprak, saç, tel örgü gibi keskin kenarlar') },
+                { id: 'blend', label: tr('Karışım'), title: tr('Cam gibi yarı saydam yüzeyler') },
               ]}
               onChange={(v) => {
                 setAlphaMode(m, v);

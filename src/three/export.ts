@@ -1,5 +1,8 @@
 // Ekrandaki modeli tek bir GLB dosyasına çevirir. Burada yalnızca veri toplanır; yazma ve sıkıştırma worker'larda yapılır.
 import type * as THREE from 'three';
+import { tr } from '../i18n.ts';
+import { hasOffscreen } from './canvas.ts';
+import { UserError } from './load.ts';
 import { makePortable, type Picture } from './portable.ts';
 import { readTextures } from './textures.ts';
 import { packScene, type PackedScene } from './transfer.ts';
@@ -35,6 +38,7 @@ export async function exportModel(session: Session, renderer: THREE.WebGLRendere
   onPhase('collect', 0, 0);
   const portable = session.atRest(() => makePortable({ content: model.content, clips: model.clips, name: options.name, turn: model.root.quaternion, unit: options.unit, info: model.textures.info }));
   const { pictures, lost, flipV } = portable;
+  if (pictures.length && !hasOffscreen) throw new UserError(tr('Bu tarayıcı texture’lı modeli dışa aktaramıyor. Güncel bir Chrome, Edge, Firefox ya da Safari ile dene.'));
   const { scene } = packScene(portable.root, portable.clips, { display: false });
   const transfer = await copyArrays(scene);
   signal.throwIfAborted();
@@ -45,7 +49,7 @@ export async function exportModel(session: Session, renderer: THREE.WebGLRendere
     return await new Promise<ExportResult>((resolve, reject) => {
       signal.addEventListener('abort', () => reject(signal.reason));
       const writer = spawn(new Worker(new URL('./export.worker.ts', import.meta.url), { type: 'module' }));
-      writer.onerror = (e) => reject(new Error(e.message || 'Dışa aktarıcı çöktü.'));
+      writer.onerror = (e) => reject(new Error(e.message || tr('Dışa aktarıcı çöktü.')));
       let phase: ExportPhase = 'collect';
       let ready = 0;
       const report = () => onPhase(phase, ready, pictures.length);
@@ -57,8 +61,8 @@ export async function exportModel(session: Session, renderer: THREE.WebGLRendere
         }
         if (m.type === 'error') return reject(new Error(m.message));
         const notes: string[] = [];
-        if (lost.has('hidden')) notes.push('Gizli parçalar aktarılmadı.');
-        if (lost.has('bump')) notes.push('Kabartma (bump) haritaları glTF’te karşılığı olmadığı için aktarılmadı.');
+        if (lost.has('hidden')) notes.push(tr('Gizli parçalar aktarılmadı.'));
+        if (lost.has('bump')) notes.push(tr('Kabartma (bump) haritaları glTF’te karşılığı olmadığı için aktarılmadı.'));
         resolve({ bytes: m.bytes, triangles: m.triangles, pictures: pictures.length, notes });
       };
       const post = (m: ExportJob, list: Transferable[] = []) => writer.postMessage(m, list);
@@ -131,7 +135,7 @@ async function preparePictures(
   const broken = new Promise<never>((_, reject) => (fail = reject));
   const lane = async () => {
     const worker = spawn(new Worker(new URL('./encode.worker.ts', import.meta.url), { type: 'module' }));
-    worker.onerror = (e) => fail(new Error(e.message || 'Görsel sıkıştırılamadı.'));
+    worker.onerror = (e) => fail(new Error(e.message || tr('Görsel sıkıştırılamadı.')));
     while (next < redo.length) {
       signal.throwIfAborted();
       const id = redo[next++];

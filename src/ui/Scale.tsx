@@ -1,6 +1,7 @@
 // Modelin ölçüsünü değiştirme: birimi düzeltmek ya da bilinen bir uzunluğu yazmak.
 import { useRef, useState } from 'react';
-import { lengthDigits, parseLength, unitFor, UNITS, type Unit } from '../format.ts';
+import { lengthDigits, parseLength, unitFor, unitLabel, UNITS, type Unit } from '../format.ts';
+import { LOCALE, tr } from '../i18n.ts';
 import { setScale, toast } from '../store.ts';
 import type { Session } from '../three/viewer.ts';
 import { Segmented } from './bits.tsx';
@@ -14,7 +15,7 @@ export function LengthInput({ session, length, as, label, id }: { session: Sessi
     setText(null);
     if (cancelled.current || text === null || text.trim() === shown) return;
     const value = parseLength(text, as ?? 'm');
-    if (!value) return toast('Uzunluğu “4,6 m” ya da “460 cm” gibi yaz.', 'error');
+    if (!value) return toast(tr('Uzunluğu “4,6 m” ya da “460 cm” gibi yaz.'), 'error');
     setScale({ unit: value.meters / length, showIn: value.unit });
   };
   return (
@@ -22,7 +23,7 @@ export function LengthInput({ session, length, as, label, id }: { session: Sessi
       id={id}
       className="length"
       aria-label={label}
-      title="Gerçek uzunluğu yaz: model orantılı büyür ya da küçülür"
+      title={tr('Gerçek uzunluğu yaz: model orantılı büyür ya da küçülür')}
       disabled={!(length > 0)}
       value={text ?? shown}
       onFocus={(e) => {
@@ -41,7 +42,7 @@ export function LengthInput({ session, length, as, label, id }: { session: Sessi
   );
 }
 
-const OPTIONS = (Object.keys(UNITS) as Unit[]).map((id) => ({ id, label: UNITS[id].label, title: `Sayılar aynı kalsın, birimi ${UNITS[id].label} olsun` }));
+const OPTIONS = (Object.keys(UNITS) as Unit[]).map((id) => ({ id, label: UNITS[id].label, title: tr('Sayılar aynı kalsın, birimi {birim} olsun', { birim: UNITS[id].label }) }));
 
 /** Ölçüler bölümü: üç eksen, birim ve dosyadaki ölçüye dönüş. */
 export function Dimensions({ session }: { session: Session }) {
@@ -55,14 +56,14 @@ export function Dimensions({ session }: { session: Session }) {
         {(['x', 'y', 'z'] as const).map((a) => (
           <div key={a} className={`axis-${a}`}>
             <span>{a.toUpperCase()}</span>
-            <LengthInput id={`size-${a}`} session={session} length={size[a]} as={as} label={`${a.toUpperCase()} uzunluğu`} />
-            <small>{as ? UNITS[as].label : 'birim'}</small>
+            <LengthInput id={`size-${a}`} session={session} length={size[a]} as={as} label={tr('{ad} uzunluğu', { ad: a.toUpperCase() })} />
+            <small>{unitLabel(as)}</small>
           </div>
         ))}
       </div>
       <div className="field inline">
-        <span>Birim</span>
-        <Segmented<Unit | ''> label="Birim" value={as ?? ''} options={OPTIONS} onChange={(v) => v && relabel(v)} />
+        <span>{tr('Birim')}</span>
+        <Segmented<Unit | ''> label={tr('Birim')} value={as ?? ''} options={OPTIONS} onChange={(v) => v && relabel(v)} />
       </div>
       <ScaleNote session={session} as={as} />
     </>
@@ -71,20 +72,20 @@ export function Dimensions({ session }: { session: Session }) {
 
 function ScaleNote({ session, as }: { session: Session; as: Unit | null }) {
   const { unit, fileUnit, showIn } = session.model;
-  const reset = <button type="button" className="link" onClick={() => setScale(null)}>{fileUnit ? 'Özgün ölçü' : 'Geri al'}</button>;
-  if (!unit) return <p className="note">Dosyada birim yazmıyor. Birimini seç ya da bildiğin bir uzunluğu üstüne yaz.</p>;
-  if (!fileUnit) return <p className="note">Birimi sen belirledin. GLB de bu ölçüde kaydedilir. {reset}</p>;
+  const reset = <button type="button" className="link" onClick={() => setScale(null)}>{fileUnit ? tr('Özgün ölçü') : tr('Geri al')}</button>;
+  if (!unit) return <p className="note">{tr('Dosyada birim yazmıyor. Birimini seç ya da bildiğin bir uzunluğu üstüne yaz.')}</p>;
+  if (!fileUnit) return <p className="note">{tr('Birimi sen belirledin. GLB de bu ölçüde kaydedilir.')} {reset}</p>;
   const k = unit / fileUnit;
   if (Math.abs(k - 1) > 1e-6) {
     return (
       <p className="note">
-        Dosyadakinin {k.toLocaleString('tr-TR', { maximumSignificantDigits: 4 })} katı. GLB de bu ölçüde kaydedilir.
+        {tr('Dosyadakinin {k} katı. GLB de bu ölçüde kaydedilir.', { k: k.toLocaleString(LOCALE, { maximumSignificantDigits: 4 }) })}
         <br />
         {reset}
-        {as && <button type="button" className="link" onClick={() => setScale({ unit: fileUnit, showIn: as })}>Büyütme, {UNITS[as].label} olarak göster</button>}
+        {as && <button type="button" className="link" onClick={() => setScale({ unit: fileUnit, showIn: as })}>{tr('Büyütme, {birim} olarak göster', { birim: UNITS[as].label })}</button>}
       </p>
     );
   }
-  if (showIn) return <p className="note">Boyu aynı, {UNITS[showIn].label} olarak gösteriliyor. {reset}</p>;
-  return <p className="note">Ölçeklemek için gerçek uzunluğu üstüne yaz ya da birimi değiştir.</p>;
+  if (showIn) return <p className="note">{tr('Boyu aynı, {birim} olarak gösteriliyor.', { birim: UNITS[showIn].label })} {reset}</p>;
+  return <p className="note">{tr('Ölçeklemek için gerçek uzunluğu üstüne yaz ya da birimi değiştir.')}</p>;
 }

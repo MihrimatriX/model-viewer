@@ -1,4 +1,5 @@
 // Kütüphanenin arayüzden bağımsız mantığı: biçim grupları, etiketler, arama.
+import { fold } from './i18n.ts';
 
 /** Aynı modelin farklı biçimlerdeki dosyaları; tek biçim varsa tek dosyalık grup. */
 export interface Group {
@@ -84,19 +85,19 @@ export const singles = (files: FileInfo[]): Group[] => files.map((f) => ({ key: 
 const haystacks = new WeakMap<FileInfo, string>();
 function haystack(f: FileInfo): string {
   let h = haystacks.get(f);
-  if (h === undefined) haystacks.set(f, (h = f.path.toLocaleLowerCase('tr')));
+  if (h === undefined) haystacks.set(f, (h = fold(f.path)));
   return h;
 }
 
 /** Sözcüklerin hepsi yolda ya da etiketlerde geçmeli; "#kırmızı" yalnızca etikette aranır. */
 export function searcher(query: string, tags: Tags): ((f: FileInfo) => boolean) | null {
-  const words = query.toLocaleLowerCase('tr').split(/\s+/).filter((w) => w && w !== '#');
+  const words = fold(query).split(/\s+/).filter((w) => w && w !== '#');
   if (!words.length) return null;
   return (f) => {
     const own = tags[idOf(f.path)];
     return words.every((w) => {
-      if (w[0] === '#') return !!own?.some((t) => t.toLocaleLowerCase('tr').startsWith(w.slice(1)));
-      return haystack(f).includes(w) || !!own?.some((t) => t.toLocaleLowerCase('tr').includes(w));
+      if (w[0] === '#') return !!own?.some((t) => fold(t).startsWith(w.slice(1)));
+      return haystack(f).includes(w) || !!own?.some((t) => fold(t).includes(w));
     });
   };
 }

@@ -5,7 +5,8 @@ import { activeSession, attachViewer, closePeek, currentMaterial, ensurePlaylist
 import { togglePlay } from '../actions.ts';
 import { moves, Viewer, type Rect, type ViewPreset } from '../three/viewer.ts';
 import { SLOTS, type StdMaterial } from '../three/materials.ts';
-import { clock, dimensions, fill, short } from '../format.ts';
+import { clock, dimensions, fill, percent, short } from '../format.ts';
+import { LOCALE, tr } from '../i18n.ts';
 import { isWeb } from '../platform.ts';
 import type { UvReport } from '../three/uvView.ts';
 import { IconButton } from './bits.tsx';
@@ -45,7 +46,7 @@ export function Workspace({ hidden, peek }: { hidden: boolean; peek: boolean }) 
   }, [uvOpen, hidden]);
 
   return (
-    <div className={`workspace ${peek ? 'peek' : ''}`} hidden={hidden} role={peek ? 'dialog' : undefined} aria-label={peek ? 'Hızlı bakış' : undefined}>
+    <div className={`workspace ${peek ? 'peek' : ''}`} hidden={hidden} role={peek ? 'dialog' : undefined} aria-label={peek ? tr('Hızlı bakış') : undefined}>
       <div className="stage" ref={stage}>
         <canvas ref={canvas} />
         {uvOpen && <UvPane />}
@@ -59,7 +60,7 @@ export function Workspace({ hidden, peek }: { hidden: boolean; peek: boolean }) 
   );
 }
 
-const PHASES = { read: 'Dosya okunuyor', parse: 'Model çözümleniyor', textures: 'Texture’lar yükleniyor', gpu: 'Görüntü hazırlanıyor' };
+const PHASES = { read: tr('Dosya okunuyor'), parse: tr('Model çözümleniyor'), textures: tr('Texture’lar yükleniyor'), gpu: tr('Görüntü hazırlanıyor') };
 
 function Overlays({ peek }: { peek: boolean }) {
   const tab = useStore((s) => s.tabs.find((t) => t.id === s.active));
@@ -88,17 +89,17 @@ function Overlays({ peek }: { peek: boolean }) {
           {thumb && <img src={thumb} alt="" />}
           <div className="spinner" />
           <strong>{tab.name}</strong>
-          <span>{tab.phase ? PHASES[tab.phase] : 'Sırada bekliyor'}…</span>
+          <span>{tab.phase ? PHASES[tab.phase] : tr('Sırada bekliyor')}…</span>
         </div>
       )}
       {tab.status === 'error' && (
         <div className="status" role="alert">
           <TriangleAlert size={28} strokeWidth={1.5} aria-hidden />
-          <strong>{tab.name} açılamadı</strong>
+          <strong>{tr('{ad} açılamadı', { ad: tab.name })}</strong>
           <span>{tab.error}</span>
           <div className="actions">
-            <button type="button" className="btn solid" onClick={() => reload(tab.id)}>Yeniden dene</button>
-            {!isWeb && <button type="button" className="btn solid" onClick={() => window.api.reveal(tab.path)}>Klasörde göster</button>}
+            <button type="button" className="btn solid" onClick={() => reload(tab.id)}>{tr('Yeniden dene')}</button>
+            {!isWeb && <button type="button" className="btn solid" onClick={() => window.api.reveal(tab.path)}>{tr('Klasörde göster')}</button>}
           </div>
         </div>
       )}
@@ -107,8 +108,8 @@ function Overlays({ peek }: { peek: boolean }) {
       {ready && (measuring || !session.measures.empty) && <MeasureLabels session={session} />}
       {s && dims && !comparing && (
         <div className="hud">
-          {s.triangles > 0 && <span><b>{short(s.triangles)}</b> üçgen</span>}
-          {s.points > 0 && <span><b>{short(s.points)}</b> nokta</span>}
+          {s.triangles > 0 && <span><b>{short(s.triangles)}</b> {tr('üçgen', { n: s.triangles })}</span>}
+          {s.points > 0 && <span><b>{short(s.points)}</b> {tr('nokta', { n: s.points })}</span>}
           <span><b>{dims.values.join(' × ')}</b> {dims.unit}</span>
         </div>
       )}
@@ -129,10 +130,10 @@ function PeekBar({ name }: { name: string }) {
   return (
     <div className="peek-bar">
       <strong>{name}</strong>
-      <IconButton icon={ChevronLeft} label="Önceki model (←)" onClick={() => step(-1)} />
-      <IconButton icon={ChevronRight} label="Sonraki model (→)" onClick={() => step(1)} />
-      <button type="button" className="btn primary" title="Sekmede aç (Enter)" onClick={() => closePeek(true)}>Aç <ArrowRight size={14} aria-hidden /></button>
-      <IconButton icon={X} label="Kapat (Boşluk)" onClick={() => closePeek(false)} />
+      <IconButton icon={ChevronLeft} label={tr('Önceki model (←)')} onClick={() => step(-1)} />
+      <IconButton icon={ChevronRight} label={tr('Sonraki model (→)')} onClick={() => step(1)} />
+      <button type="button" className="btn primary" title={tr('Sekmede aç (Enter)')} onClick={() => closePeek(true)}>{tr('Aç')} <ArrowRight size={14} aria-hidden /></button>
+      <IconButton icon={X} label={tr('Kapat (Boşluk)')} onClick={() => closePeek(false)} />
     </div>
   );
 }
@@ -178,7 +179,7 @@ function Gizmo() {
     return () => void viewer!.onDraw.delete(turn);
   }, []);
   return (
-    <svg className="gizmo" ref={ref} viewBox="-38 -38 76 76" aria-label="Yön göstergesi">
+    <svg className="gizmo" ref={ref} viewBox="-38 -38 76 76" aria-label={tr('Yön göstergesi')}>
       {AXES.map((a, i) => (
         <g key={a.name} data-axis={i} className={`axis-${a.name.slice(-1).toLowerCase()} ${a.main ? 'main' : ''}`} onClick={() => viewer?.view(a.view)}>
           {a.main && <line x1="0" y1="0" x2="0" y2="0" />}
@@ -205,8 +206,8 @@ function AnimationBar() {
       <button
         type="button"
         className="btn btn-icon"
-        title="Oynat / duraklat (Boşluk)"
-        aria-label={s.playing ? 'Duraklat' : 'Oynat'}
+        title={tr('Oynat / duraklat (Boşluk)')}
+        aria-label={s.playing ? tr('Duraklat') : tr('Oynat')}
         onClick={() => {
           togglePlay();
           update();
@@ -216,7 +217,7 @@ function AnimationBar() {
       </button>
       {s.model.clips.length > 1 ? (
         <select
-          aria-label="Animasyon"
+          aria-label={tr('Animasyon')}
           value={s.clip}
           onChange={(e) => {
             s.playClip(+e.target.value);
@@ -226,15 +227,15 @@ function AnimationBar() {
           }}
         >
           {s.model.clips.map((c, i) => (
-            <option key={c.uuid} value={i}>{c.name || `Animasyon ${i + 1}`}</option>
+            <option key={c.uuid} value={i}>{c.name || tr('Animasyon {no}', { no: i + 1 })}</option>
           ))}
         </select>
       ) : (
-        <span className="clip-name" title={clip.name}>{clip.name || 'Animasyon'}</span>
+        <span className="clip-name" title={clip.name}>{clip.name || tr('Animasyon')}</span>
       )}
       <input
         type="range"
-        aria-label="Zaman"
+        aria-label={tr('Zaman')}
         min={0}
         max={clip.duration || 0.001}
         step={0.001}
@@ -257,21 +258,21 @@ function AnimationBar() {
       />
       <span className="time">{clock(time)} / {clock(clip.duration)}</span>
       <select
-        aria-label="Hız"
+        aria-label={tr('Hız')}
         value={s.speed}
         onChange={(e) => {
           s.speed = +e.target.value;
           update();
         }}
       >
-        {[0.1, 0.25, 0.5, 1, 1.5, 2].map((v) => <option key={v} value={v}>{v.toLocaleString('tr-TR')}×</option>)}
+        {[0.1, 0.25, 0.5, 1, 1.5, 2].map((v) => <option key={v} value={v}>{v.toLocaleString(LOCALE)}×</option>)}
       </select>
       <button
         type="button"
         className="btn btn-icon"
         aria-pressed={s.loop}
-        aria-label="Döngü"
-        title="Döngü"
+        aria-label={tr('Döngü')}
+        title={tr('Döngü')}
         onClick={() => {
           s.setLoop(!s.loop);
           update();
@@ -282,8 +283,6 @@ function AnimationBar() {
     </div>
   );
 }
-
-const percent = (v: number) => `%${(v * 100).toLocaleString('tr-TR', { maximumFractionDigits: v < 0.1 ? 1 : 0 })}`;
 
 function UvPane() {
   const surface = useRef<HTMLDivElement>(null);
@@ -322,19 +321,19 @@ function UvPane() {
 
   const materials = session?.model.materials ?? [];
   return (
-    <section className="uv" aria-label="UV açılımı">
+    <section className="uv" aria-label={tr('UV açılımı')}>
       <div className="uv-bar">
-        <select aria-label="Malzeme" value={entry?.id ?? ''} disabled={!materials.length} onChange={(e) => useStore.setState({ uvMaterial: e.target.value })}>
+        <select aria-label={tr('Malzeme')} value={entry?.id ?? ''} disabled={!materials.length} onChange={(e) => useStore.setState({ uvMaterial: e.target.value })}>
           {materials.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
         </select>
         {(report?.channels ?? 0) > 1 && (
-          <select aria-label="UV kanalı" value={Math.min(channel, report!.channels - 1)} onChange={(e) => setSettings({ uvChannel: +e.target.value })}>
+          <select aria-label={tr('UV kanalı')} value={Math.min(channel, report!.channels - 1)} onChange={(e) => setSettings({ uvChannel: +e.target.value })}>
             {Array.from({ length: report!.channels }, (_, i) => <option key={i} value={i}>UV {i + 1}</option>)}
           </select>
         )}
         {available.length > 0 && (
           <select
-            aria-label="Arka plan texture"
+            aria-label={tr('Arka plan texture')}
             value={showTexture ? shown.slot : ''}
             onChange={(e) => {
               setShowTexture(!!e.target.value);
@@ -342,7 +341,7 @@ function UvPane() {
             }}
           >
             {available.map((x) => <option key={x.slot} value={x.slot}>{x.label}</option>)}
-            <option value="">Texture yok</option>
+            <option value="">{tr('Texture yok')}</option>
           </select>
         )}
       </div>
@@ -362,13 +361,13 @@ function UvPane() {
       />
       <div className="uv-report">
         {!report || !session ? null : report.channels === 0 ? (
-          <span>Bu malzemede UV yok</span>
+          <span>{tr('Bu malzemede UV yok')}</span>
         ) : (
           <>
-            <span title="0–1 karesinin UV adalarıyla dolu kısmı">Doluluk <b>{percent(report.coverage)}</b></span>
-            <span title="Birden çok yüzeyin aynı texture alanını kullandığı kısım">Çakışma <b>{percent(report.overlap)}</b></span>
-            {report.outside && <span title="Texture bu bölgelerde tekrarlanır; soluk çizilen kısım tekrarıdır">0–1 dışına taşıyor</span>}
-            {report.tile && <span title="Açılımın tamamı 0–1 karesinin dışında. Texture tekrarlandığı için model doğru görünür; burada 0–1 karesine taşınarak gösteriliyor.">Kare {report.tile[0]}, {report.tile[1]}</span>}
+            <span title={tr('0–1 karesinin UV adalarıyla dolu kısmı')}>{tr('Doluluk')} <b>{percent(report.coverage)}</b></span>
+            <span title={tr('Birden çok yüzeyin aynı texture alanını kullandığı kısım')}>{tr('Çakışma')} <b>{percent(report.overlap)}</b></span>
+            {report.outside && <span title={tr('Texture bu bölgelerde tekrarlanır; soluk çizilen kısım tekrarıdır')}>{tr('0–1 dışına taşıyor')}</span>}
+            {report.tile && <span title={tr('Açılımın tamamı 0–1 karesinin dışında. Texture tekrarlandığı için model doğru görünür; burada 0–1 karesine taşınarak gösteriliyor.')}>{tr('Kare {x}, {y}', { x: report.tile[0], y: report.tile[1] })}</span>}
           </>
         )}
       </div>

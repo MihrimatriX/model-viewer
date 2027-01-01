@@ -6,6 +6,7 @@ import {
 } from '../store.ts';
 import { groupFiles, idOf, searcher, singles, type Group } from '../library.ts';
 import { ago, bytes, fill, leaf, num, parentDir, short } from '../format.ts';
+import { lang, tr } from '../i18n.ts';
 import { forgetsFolders, isTouch, isWeb } from '../platform.ts';
 import { formats } from '../three/load.ts';
 import { SPIN } from '../thumb/spin.ts';
@@ -16,7 +17,7 @@ import { useThumb } from './thumbs.ts';
 
 type Sort = 'name' | 'new' | 'size';
 const EMPTY: FileInfo[] = [];
-const collator = new Intl.Collator('tr', { numeric: true }); // localeCompare'den kat kat hızlıdır.
+const collator = new Intl.Collator(lang, { numeric: true }); // localeCompare'den kat kat hızlıdır.
 
 const ORDER: Record<Sort, (a: FileInfo, b: FileInfo) => number> = {
   name: (a, b) => collator.compare(a.name, b.name),
@@ -107,7 +108,7 @@ export function Library({ hidden }: { hidden: boolean }) {
   }, [all, query, exts, tags]);
   const fileCount = useMemo(() => groups.reduce((n, g) => n + g.files.length, 0), [groups]);
 
-  const title = { recent: 'Son açılanlar', favorites: 'Favoriler', collection: collection ?? '', tag: source.kind === 'tag' ? source.tag : '', folder: source.kind === 'folder' ? leaf(source.dir || source.root) : '' }[source.kind];
+  const title = { recent: tr('Son açılanlar'), favorites: tr('Favoriler'), collection: collection ?? '', tag: source.kind === 'tag' ? source.tag : '', folder: source.kind === 'folder' ? leaf(source.dir || source.root) : '' }[source.kind];
   const selection = useMemo(() => groups.filter((g) => picked.has(g.key)), [groups, picked]);
 
   return (
@@ -121,33 +122,33 @@ export function Library({ hidden }: { hidden: boolean }) {
         ) : (
           <>
             <div className="lib-head">
-              <IconButton icon={Menu} label="Klasörler ve koleksiyonlar" className="nav-button" active={nav} onClick={() => setNav(!nav)} />
+              <IconButton icon={Menu} label={tr('Klasörler ve koleksiyonlar')} className="nav-button" active={nav} onClick={() => setNav(!nav)} />
               {source.kind === 'tag' && <TagDot tag={source.tag} />}
               <h1>{title}</h1>
               <span className="count">
-                {scanning && !base.length ? 'Taranıyor…' : locked ? 'İzin bekliyor' : `${num(groups.length)} model`}
-                {fileCount > groups.length && ` · ${num(fileCount)} dosya`}
+                {scanning && !base.length ? tr('Taranıyor…') : locked ? tr('İzin bekliyor') : tr('{n} model', { n: num(groups.length) })}
+                {fileCount > groups.length && ` · ${tr('{n} dosya', { n: num(fileCount) })}`}
               </span>
               {source.kind === 'folder' && (
-                <IconButton icon={RefreshCw} label="Klasörü yeniden tara" className={scanning ? 'spinning' : ''} onClick={() => rescan(source.root)} />
+                <IconButton icon={RefreshCw} label={tr('Klasörü yeniden tara')} className={scanning ? 'spinning' : ''} onClick={() => rescan(source.root)} />
               )}
               <span className="grow" />
               <label className="search">
                 <Search size={14} aria-hidden />
-                <input id="library-search" type="search" placeholder="Ad, klasör ya da #etiket ara" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Model ara" />
+                <input id="library-search" type="search" placeholder={tr('Ad, klasör ya da #etiket ara')} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={tr('Model ara')} />
               </label>
               {source.kind !== 'recent' && (
-                <select aria-label="Sırala" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                  <option value="name">Ada göre</option>
-                  <option value="new">En yeni</option>
-                  <option value="size">En büyük</option>
+                <select aria-label={tr('Sırala')} value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                  <option value="name">{tr('Ada göre')}</option>
+                  <option value="new">{tr('En yeni')}</option>
+                  <option value="size">{tr('En büyük')}</option>
                 </select>
               )}
-              <IconButton icon={Layers} label="Aynı modelin biçimlerini tek kartta topla" active={grouped} onClick={() => setSettings({ grouped: !grouped })} />
-              <input className="size" type="range" aria-label="Kart boyutu" title="Kart boyutu" min={150} max={380} step={2} value={size} style={fill(size, 150, 380)} onChange={(e) => setSettings({ cardSize: +e.target.value })} />
+              <IconButton icon={Layers} label={tr('Aynı modelin biçimlerini tek kartta topla')} active={grouped} onClick={() => setSettings({ grouped: !grouped })} />
+              <input className="size" type="range" aria-label={tr('Kart boyutu')} title={tr('Kart boyutu')} min={150} max={380} step={2} value={size} style={fill(size, 150, 380)} onChange={(e) => setSettings({ cardSize: +e.target.value })} />
             </div>
             {extCounts.length > 1 && (
-              <div className="chips" role="group" aria-label="Biçime göre süz">
+              <div className="chips" role="group" aria-label={tr('Biçime göre süz')}>
                 {extCounts.map(([ext, n]) => (
                   <button
                     key={ext}
@@ -189,19 +190,19 @@ function LockedNote() {
   if (!locked) return null;
   return (
     <div className="lib-note" role="status">
-      <span>Tarayıcı <b>{locked}</b> klasörünü okumak için yeniden izin istiyor.</span>
-      <button type="button" className="btn primary" onClick={() => void unlockFolders()}>İzin ver</button>
+      <span>{tr('Tarayıcı “{ad}” klasörünü okumak için yeniden izin istiyor.', { ad: locked })}</span>
+      <button type="button" className="btn primary" onClick={() => void unlockFolders()}>{tr('İzin ver')}</button>
     </div>
   );
 }
 
 function emptyText(source: Source, searching: boolean) {
-  if (searching) return 'Aramana uyan model yok.';
-  if (source.kind === 'favorites') return 'Bir modelin yıldızına basınca burada görünür.';
-  if (source.kind === 'recent') return 'Açtığın modeller burada listelenir.';
-  if (source.kind === 'collection') return 'Bu koleksiyon boş. Kartları soldaki adına sürükle ya da seçip “Koleksiyona ekle” de.';
-  if (source.kind === 'tag') return 'Bu etiketi taşıyan model yok.';
-  return 'Bu klasörde desteklenen model yok.';
+  if (searching) return tr('Aramana uyan model yok.');
+  if (source.kind === 'favorites') return tr('Bir modelin yıldızına basınca burada görünür.');
+  if (source.kind === 'recent') return tr('Açtığın modeller burada listelenir.');
+  if (source.kind === 'collection') return tr('Bu koleksiyon boş. Kartları soldaki adına sürükle ya da seçip “Koleksiyona ekle” de.');
+  if (source.kind === 'tag') return tr('Bu etiketi taşıyan model yok.');
+  return tr('Bu klasörde desteklenen model yok.');
 }
 
 // --- Izgara --------------------------------------------------------------------------
@@ -370,15 +371,15 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
 
   const menu = (e: React.MouseEvent) => {
     const items: MenuItem[] = [
-      { label: 'Aç', run: () => open() },
-      { label: 'Hızlı bak (Boşluk)', run: () => peekFile(file, playlist()) },
-      { label: 'Arka planda aç', run: () => open(file, true) },
-      ...files.filter((f) => f !== file).map((f) => ({ label: `Kartta ${f.ext.toUpperCase()} göster`, run: () => setCover(group, f) })),
-      { label: favorite ? 'Favorilerden çıkar' : 'Favorilere ekle', run: () => toggleFavorite(file, files) },
-      { label: 'Seç', run: () => pick(index, false) },
+      { label: tr('Aç'), run: () => open() },
+      { label: tr('Hızlı bak (Boşluk)'), run: () => peekFile(file, playlist()) },
+      { label: tr('Arka planda aç'), run: () => open(file, true) },
+      ...files.filter((f) => f !== file).map((f) => ({ label: tr('Kartta {ad} göster', { ad: f.ext.toUpperCase() }), run: () => setCover(group, f) })),
+      { label: favorite ? tr('Favorilerden çıkar') : tr('Favorilere ekle'), run: () => toggleFavorite(file, files) },
+      { label: tr('Seç'), run: () => pick(index, false) },
       ...placeItems(file.path),
-      ...(source.kind === 'collection' ? [{ label: 'Koleksiyondan çıkar', run: () => removeFromCollection(source.id, files) }] : []),
-      ...(recent ? [{ label: 'Listeden kaldır', run: () => files.forEach((f) => forgetRecent(f.path)) }] : []),
+      ...(source.kind === 'collection' ? [{ label: tr('Koleksiyondan çıkar'), run: () => removeFromCollection(source.id, files) }] : []),
+      ...(recent ? [{ label: tr('Listeden kaldır'), run: () => files.forEach((f) => forgetRecent(f.path)) }] : []),
     ];
     openMenu(e, items);
   };
@@ -408,7 +409,7 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
     >
       <div className={`thumb ${thumb ? '' : 'loading'}`}>
         {thumb?.url ? <img src={thumb.url} alt="" draggable={false} /> : thumb && <FileBox size={30} strokeWidth={1.1} aria-hidden />}
-        {thumb?.error && <small>{thumb.error === 'large' ? 'Büyük dosya, açınca görünür' : 'Önizleme yok'}</small>}
+        {thumb?.error && <small>{thumb.error === 'large' ? tr('Büyük dosya, açınca görünür') : tr('Önizleme yok')}</small>}
         {hover && thumb?.spin && <Turntable src={thumb.spin} />}
       </div>
       <button
@@ -416,7 +417,7 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
         className="pick"
         role="checkbox"
         aria-checked={picked}
-        aria-label={`${stem(file)} modelini seç`}
+        aria-label={tr('{ad} modelini seç', { ad: stem(file) })}
         onClick={(e) => {
           e.stopPropagation();
           pick(index, e.shiftKey);
@@ -427,7 +428,7 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
       <button
         type="button"
         className={`star ${favorite ? 'on' : ''}`}
-        aria-label={favorite ? 'Favorilerden çıkar' : 'Favorilere ekle'}
+        aria-label={favorite ? tr('Favorilerden çıkar') : tr('Favorilere ekle')}
         onClick={(e) => {
           e.stopPropagation();
           toggleFavorite(file, files);
@@ -438,13 +439,13 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
       <button
         type="button"
         className="peek-button"
-        title="Açmadan bak (Boşluk)"
+        title={tr('Açmadan bak (Boşluk)')}
         onClick={(e) => {
           e.stopPropagation();
           peekFile(file, playlist());
         }}
       >
-        <Eye size={14} aria-hidden /> Hızlı bak
+        <Eye size={14} aria-hidden /> {tr('Hızlı bak')}
       </button>
       <div className="card-text">
         <strong>{stem(file)}</strong>
@@ -454,9 +455,10 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
               <button
                 key={f.path}
                 type="button"
+                lang="en"
                 className={`ext ${f === file ? 'on' : ''}`}
                 title={`${f.name} · ${bytes(f.size)}`}
-                aria-label={`${f.ext.toUpperCase()} dosyasını aç`}
+                aria-label={tr('{ad} dosyasını aç', { ad: f.ext.toUpperCase() })}
                 onClick={(e) => {
                   e.stopPropagation();
                   open(f, e.ctrlKey);
@@ -466,10 +468,10 @@ const Card = memo(function Card({ index, group, source, picked, picking, pick, p
               </button>
             ))
           ) : (
-            <span className="ext">{file.ext}</span>
+            <span className="ext" lang="en">{file.ext}</span>
           )}
           {files.length > MAX_FORMATS && <small title={files.slice(MAX_FORMATS - 1).map((f) => f.ext).join(', ')}>+{files.length - MAX_FORMATS + 1}</small>}
-          <span>{thumb?.triangles ? `${short(thumb.triangles)} üçgen` : bytes(file.size)}</span>
+          <span>{thumb?.triangles ? tr('{n} üçgen', { n: short(thumb.triangles) }) : bytes(file.size)}</span>
         </span>
         {tags.length ? (
           <small className="card-tags">{tags.map((t) => <span key={t}><TagDot tag={t} />{t}</span>)}</small>
@@ -519,35 +521,35 @@ function SelectionBar({ selection, source, clear }: { selection: Group[]; source
   const files = useMemo(() => selection.flatMap((g) => g.files), [selection]);
   const mains = selection.map((g) => g.main);
   return (
-    <div className="selection-bar" role="toolbar" aria-label="Seçilen modeller">
-      <b>{num(selection.length)} model seçili</b>
-      <Popover label="Etiketler" align="start" up trigger={(open, toggle) => <IconButton icon={TagIcon} label="Etiketle" text="Etiketle" active={open} onClick={toggle} />}>
+    <div className="selection-bar" role="toolbar" aria-label={tr('Seçilen modeller')}>
+      <b>{tr('{n} model seçili', { n: num(selection.length) })}</b>
+      <Popover label={tr('Etiketler')} align="start" up trigger={(open, toggle) => <IconButton icon={TagIcon} label={tr('Etiketle')} text={tr('Etiketle')} active={open} onClick={toggle} />}>
         <TagEditor files={files} autoFocus />
       </Popover>
-      <Popover label="Koleksiyonlar" align="start" up trigger={(open, toggle) => <IconButton icon={Layers} label="Koleksiyona ekle" text="Koleksiyona ekle" active={open} onClick={toggle} />}>
+      <Popover label={tr('Koleksiyonlar')} align="start" up trigger={(open, toggle) => <IconButton icon={Layers} label={tr('Koleksiyona ekle')} text={tr('Koleksiyona ekle')} active={open} onClick={toggle} />}>
         {(close) => (
           <div className="list">
             {collections.map((c) => <button key={c.id} type="button" onClick={() => (addToCollection(c.id, files), close())}>{c.name} <kbd>{num(c.files.length)}</kbd></button>)}
             <button
               type="button"
               onClick={() => {
-                const name = `Koleksiyon ${collections.length + 1}`;
+                const name = tr('Koleksiyon {no}', { no: collections.length + 1 });
                 createCollection(name, files);
                 close();
-                toast(`“${name}” oluşturuldu. Adını değiştirmek için solda çift tıkla.`);
+                toast(tr('“{ad}” oluşturuldu. Adını değiştirmek için solda çift tıkla.', { ad: name }));
               }}
             >
-              Yeni koleksiyon oluştur
+              {tr('Yeni koleksiyon oluştur')}
             </button>
           </div>
         )}
       </Popover>
       {source.kind === 'collection' && (
-        <button type="button" className="btn" onClick={() => (removeFromCollection(source.id, files), clear())}>Koleksiyondan çıkar</button>
+        <button type="button" className="btn" onClick={() => (removeFromCollection(source.id, files), clear())}>{tr('Koleksiyondan çıkar')}</button>
       )}
-      {selection.length === 2 && <button type="button" className="btn" onClick={() => comparePair(mains[0], mains[1])}>Karşılaştır</button>}
-      <button type="button" className="btn primary" onClick={() => openFiles(mains, { playlist: mains.map((f) => f.path) })}>Aç</button>
-      <IconButton icon={X} label="Seçimi bırak (Esc)" onClick={clear} />
+      {selection.length === 2 && <button type="button" className="btn" onClick={() => comparePair(mains[0], mains[1])}>{tr('Karşılaştır')}</button>}
+      <button type="button" className="btn primary" onClick={() => openFiles(mains, { playlist: mains.map((f) => f.path) })}>{tr('Aç')}</button>
+      <IconButton icon={X} label={tr('Seçimi bırak (Esc)')} onClick={clear} />
     </div>
   );
 }
@@ -557,18 +559,18 @@ function Welcome() {
   return (
     <div className="welcome">
       <div className="drop-target">
-        <h1>{isTouch ? 'Modellerini aç' : 'Modellerini buraya bırak'}</h1>
-        <p>Dosyalar sekmelerde açılır. Klasör {isTouch ? 'eklersen' : 'bırakırsan'} arşivin küçük resimlerle listelenir.</p>
-        {isWeb && <p>Modellerin cihazından çıkmaz, hiçbir yere yüklenmez.{forgetsFolders && ' Bu tarayıcı klasörlerini sonraki açılışta hatırlamaz; bilgisayarda Chrome ya da Edge hatırlar.'}</p>}
+        <h1>{isTouch ? tr('Modellerini aç') : tr('Modellerini buraya bırak')}</h1>
+        <p>{isTouch ? tr('Dosyalar sekmelerde açılır. Klasör eklersen arşivin küçük resimlerle listelenir.') : tr('Dosyalar sekmelerde açılır. Klasör bırakırsan arşivin küçük resimlerle listelenir.')}</p>
+        {isWeb && <p>{tr('Modellerin cihazından çıkmaz, hiçbir yere yüklenmez.')}{forgetsFolders && ` ${tr('Bu tarayıcı klasörlerini sonraki açılışta hatırlamaz; bilgisayarda Chrome ya da Edge hatırlar.')}`}</p>}
         <div className="actions">
           <button type="button" className="btn primary" onClick={pickFolders}>
-            <FolderPlus size={16} aria-hidden /> Arşiv klasörü ekle
+            <FolderPlus size={16} aria-hidden /> {tr('Arşiv klasörü ekle')}
           </button>
           <button type="button" className="btn solid" onClick={async () => openPaths(await window.api.pickModels())}>
-            <FileBox size={16} aria-hidden /> Dosya aç
+            <FileBox size={16} aria-hidden /> {tr('Dosya aç')}
           </button>
         </div>
-        {isWeb && <button type="button" className="link sample" onClick={() => void openSample()}>Yanında model yoksa örnek bir modelle dene</button>}
+        {isWeb && <button type="button" className="link sample" onClick={() => void openSample()}>{tr('Yanında model yoksa örnek bir modelle dene')}</button>}
       </div>
       <dl className="format-list">
         {kinds.map((g) => (

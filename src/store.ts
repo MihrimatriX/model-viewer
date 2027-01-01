@@ -4,7 +4,8 @@ import { Session, Viewer, type Section, type ViewSettings } from './three/viewer
 import { assignTexture, type MaterialEntry, type StdMaterial } from './three/materials.ts';
 import { baseName, matchTextures, parseTextureName, type Kind, type Slot } from './three/textureMatch.ts';
 import type { LoadedModel, Phase } from './three/load.ts';
-import type { Unit } from './format.ts';
+import { num, type Unit } from './format.ts';
+import { tr, type Lang } from './i18n.ts';
 import type { Up } from './three/orient.ts';
 import { isNarrow, isWeb } from './platform.ts';
 import { cleanTag, groupKey, idOf, plainFile, toggleTag, type Collection, type Group, type Tags } from './library.ts';
@@ -49,6 +50,10 @@ interface AppSettings extends ViewSettings {
   cardSize: number;
   /** Aynı modelin biçimleri tek kartta toplanır. */
   grouped: boolean;
+  /** Seçilmediyse işletim sisteminin ya da tarayıcının dili geçerlidir. */
+  language?: Lang;
+  /** Yalnızca masaüstü: açılışta yeni sürüm var mı diye GitHub'a sorulur. */
+  updates: boolean;
 }
 
 interface State {
@@ -90,13 +95,15 @@ interface State {
   /** Ctrl+K araması; 'compare' karşılaştırılacak modeli seçtirir. */
   palette: 'all' | 'compare' | null;
   exporting: boolean;
+  /** Yayımlanmış daha yeni sürümün numarası. */
+  update: string | null;
   toasts: Toast[];
 }
 
 export const defaultSettings: AppSettings = {
   mode: 'textured', channel: 'map', uvChannel: 0, wire: false, grid: false, shadow: true, reflect: true, skeleton: false, bounds: false,
   env: 'studio', envRotation: 0, exposure: 1, backdrop: 'auto', ortho: false, autoRotate: false,
-  theme: 'dark', panel: !isNarrow, cardSize: 196, grouped: true,
+  theme: 'dark', panel: !isNarrow, cardSize: 196, grouped: true, updates: true,
 };
 
 export const useStore = create<State>(() => ({
@@ -128,6 +135,7 @@ export const useStore = create<State>(() => ({
   trueScale: false,
   palette: null,
   exporting: false,
+  update: null,
   toasts: [],
 }));
 
@@ -159,7 +167,7 @@ export function attachViewer(v: Viewer) {
     shown = now;
     set({ time });
   };
-  v.events.contextLost = () => toast('Ekran kartı bağlantısı koptu, yeniden kuruluyor…', 'error');
+  v.events.contextLost = () => toast(tr('Ekran kartı bağlantısı koptu, yeniden kuruluyor…'), 'error');
   v.setTheme(get().settings.theme === 'dark');
   void v.warmUp();
   pump();
@@ -229,6 +237,20 @@ export function setSettings(patch: Partial<AppSettings>) {
   }
 }
 
+export function setLanguage(language: Lang) {
+  setSettings({ language });
+  window.api.setLanguage(language); // Metinler yeni dille kurulsun diye sayfayı yeniden yükler.
+}
+
+/** Yeni sürüm varsa kenar çubuğunda gösterilir. Açılışı yavaşlatmasın diye biraz sonra sorulur. */
+export function watchUpdates() {
+  const ask = async () => set({ update: get().settings.updates ? ((await window.api.checkUpdate?.()) ?? null) : null });
+  setTimeout(ask, 4000);
+  useStore.subscribe((s, p) => {
+    if (s.settings.updates !== p.settings.updates) void ask();
+  });
+}
+
 // --- Sekmeler ------------------------------------------------------------------
 
 let tabId = 0;
@@ -283,18 +305,18 @@ export async function openPaths(paths: string[]) {
   for (const f of folders) await addFolder(f);
   if (images.length && !models.length) await dropTextures(images);
   if (unknown.length && !models.length && !folders.length && !images.length) {
-    const exts = [...new Set(unknown.map((p) => p.match(/\.[^.\\]+$/)?.[0] ?? 'bu dosya'))].join(', ');
-    toast(`Desteklenmeyen dosya türü: ${exts}`, 'error');
+    const exts = [...new Set(unknown.map((p) => p.match(/\.[^.\\]+$/)?.[0] ?? tr('bu dosya')))].join(', ');
+    toast(tr('Desteklenmeyen dosya türü: {ad}', { ad: exts }), 'error');
   }
 }
 
 /** Web: siteyle gelen örnek modeli indirip açar. */
 export async function openSample() {
-  toast('Örnek model indiriliyor…');
+  toast(tr('Örnek model indiriliyor…'));
   try {
     await openPaths(await window.api.sample!());
   } catch {
-    toast('Örnek model indirilemedi. Bağlantını denetleyip yeniden dene.', 'error');
+    toast(tr('Örnek model indirilemedi. Bağlantını denetleyip yeniden dene.'), 'error');
   }
 }
 
@@ -374,7 +396,7 @@ export function compareWith(target: FileInfo | string | null) {
   if (!tab || tab.id === active) return;
   if (!active) {
     activate(tab.id);
-    return toast('Karşılaştırmak için ikinci bir model seç.');
+    return toast(tr('Karşılaştırmak için ikinci bir model seç.'));
   }
   setSection(null);
   set({ compare: tab.id });
@@ -439,7 +461,7 @@ async function loadTab({ id, path }: Tab) {
   const { signal } = job;
   patchTab(id, { status: 'loading', phase: 'read', error: undefined });
   try {
-    if (window.api.unlock && !(await window.api.unlock(path))) throw new Error('Tarayıcı bu dosyayı okumak için izin istiyor. “Yeniden dene”ye basıp izin ver; olmazsa dosyayı ya da klasörünü yeniden ekle.');
+    if (window.api.unlock && !(await window.api.unlock(path))) throw new Error(tr('Tarayıcı bu dosyayı okumak için izin istiyor. “Yeniden dene”ye basıp izin ver; olmazsa dosyayı ya da klasörünü yeniden ekle.'));
     const model = await viewer!.load(path, { signal, up: get().orient[idOf(path)], onPhase: (phase) => !signal.aborted && patchTab(id, { phase }) });
     applyScale(model, get().scales[idOf(path)]);
     const session = new Session(model);
@@ -461,7 +483,7 @@ async function loadTab({ id, path }: Tab) {
       session.refreshReport();
       touch();
       // Tarayıcı, tek açılan dosyanın yanındakileri gösteremez.
-      if (isWeb && model.textures.missing.size && !get().folders.some((f) => path.startsWith(`${f}\\`))) toast('Texture’ları görmek için modeli görselleriyle birlikte ya da klasörüyle bırak.');
+      if (isWeb && model.textures.missing.size && !get().folders.some((f) => path.startsWith(`${f}\\`))) toast(tr('Texture’ları görmek için modeli görselleriyle birlikte ya da klasörüyle bırak.'));
     });
   } catch (e) {
     if (signal.aborted) return;
@@ -622,8 +644,8 @@ export function currentMaterial(): MaterialEntry | null {
 }
 
 const SLOT_LABEL: Record<Kind, string> = {
-  map: 'renk', normalMap: 'normal', roughnessMap: 'roughness', metalnessMap: 'metallic', aoMap: 'AO', emissiveMap: 'emissive',
-  alphaMap: 'opaklık', bumpMap: 'bump', orm: 'ORM', rma: 'RMA', maskMap: 'mask map', metallicSmoothness: 'metallic-smoothness', gloss: 'gloss',
+  map: tr('renk'), normalMap: 'normal', roughnessMap: 'roughness', metalnessMap: 'metallic', aoMap: 'AO', emissiveMap: 'emissive',
+  alphaMap: tr('opaklık'), bumpMap: 'bump', orm: 'ORM', rma: 'RMA', maskMap: 'mask map', metallicSmoothness: 'metallic-smoothness', gloss: 'gloss',
 };
 
 export async function setTexture(entry: MaterialEntry, kind: Kind, file: string) {
@@ -635,7 +657,7 @@ export async function setTexture(entry: MaterialEntry, kind: Kind, file: string)
     s.refreshReport();
     viewer?.refresh();
   } catch {
-    toast(`${baseName(file)} okunamadı`, 'error');
+    toast(tr('{ad} okunamadı', { ad: baseName(file) }), 'error');
   }
   touch();
 }
@@ -643,7 +665,7 @@ export async function setTexture(entry: MaterialEntry, kind: Kind, file: string)
 /** Model açıkken bırakılan görseller, adlarına göre doğru kanala bağlanır. */
 async function dropTextures(images: string[]) {
   const s = activeSession();
-  if (!s) return toast('Texture uygulamak için önce bir model aç.', 'error');
+  if (!s) return toast(tr('Texture uygulamak için önce bir model aç.'), 'error');
   const list = s.model.materials.filter((m) => (m.material as StdMaterial).isMeshStandardMaterial);
   const picked = get().uvMaterial ? currentMaterial() : null;
   const targets = picked ? [picked] : list;
@@ -656,12 +678,12 @@ async function dropTextures(images: string[]) {
   targets.forEach((m, i) => (Object.entries(result[i]) as [Kind, string][]).forEach(([k, f]) => jobs.push([m, k, f])));
   if (!jobs.length) {
     const target = picked ?? (list.length === 1 ? list[0] : null);
-    if (!target) return toast('Hangi malzemeye uygulanacağı anlaşılamadı. Önce modelde bir parça seç, sonra görseli bırak.', 'error');
+    if (!target) return toast(tr('Hangi malzemeye uygulanacağı anlaşılamadı. Önce modelde bir parça seç, sonra görseli bırak.'), 'error');
     for (const f of images) jobs.push([target, parseTextureName(f).kind ?? 'map', f]);
   }
   for (const j of jobs) await setTexture(...j);
   const names = [...new Set(jobs.map(([m]) => m.name))];
-  toast(`${[...new Set(jobs.map(([, k]) => SLOT_LABEL[k]))].join(', ')} → ${names.length > 2 ? `${names.length} malzeme` : names.join(', ')}`);
+  toast(`${[...new Set(jobs.map(([, k]) => SLOT_LABEL[k]))].join(', ')} → ${names.length > 2 ? tr('{n} malzeme', { n: names.length }) : names.join(', ')}`);
 }
 
 // --- Kütüphane -------------------------------------------------------------------
@@ -674,7 +696,7 @@ export async function addFolder(path: string) {
   set({ source: { kind: 'folder', root: known ?? path, dir: '' } });
   await rescan(known ?? path);
   const n = get().scans[known ?? path]?.files.length ?? 0;
-  toast(n ? `${n.toLocaleString('tr')} model bulundu` : 'Bu klasörde desteklenen model bulunamadı.', n ? 'info' : 'error');
+  toast(n ? tr('{n} model bulundu', { n: num(n) }) : tr('Bu klasörde desteklenen model bulunamadı.'), n ? 'info' : 'error');
 }
 
 export function removeFolder(path: string) {
@@ -735,7 +757,7 @@ export function renameTag(tag: string, to = '') {
 
 export function createCollection(name: string, files: FileInfo[] = []): string {
   const id = crypto.randomUUID();
-  set((s) => ({ collections: [...s.collections, { id, name: name.trim() || 'Yeni koleksiyon', files: files.map(plainFile) }] }));
+  set((s) => ({ collections: [...s.collections, { id, name: name.trim() || tr('Yeni koleksiyon'), files: files.map(plainFile) }] }));
   return id;
 }
 
@@ -756,7 +778,7 @@ export function addToCollection(id: string, files: FileInfo[]) {
   const known = new Set(c.files.map((f) => idOf(f.path)));
   const fresh = files.filter((f) => !known.has(idOf(f.path))).map(plainFile);
   if (fresh.length) patchCollection(id, { files: [...c.files, ...fresh] });
-  toast(fresh.length ? `“${c.name}” koleksiyonuna eklendi` : `Zaten “${c.name}” koleksiyonunda`);
+  toast(tr(fresh.length ? '“{ad}” koleksiyonuna eklendi' : 'Zaten “{ad}” koleksiyonunda', { ad: c.name }));
 }
 
 export function removeFromCollection(id: string, files: FileInfo[]) {

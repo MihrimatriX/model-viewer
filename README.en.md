@@ -2,13 +2,11 @@
 
 [Türkçe](README.md) · **English**
 
-**A fast viewer for browsing, measuring and converting an archive of 3D models.** It opens 56 formats, including FBX, OBJ, glTF, STEP and BLEND. It installs on Windows, and the same interface runs in the browser. Your files never leave your device, and they are never moved or modified.
+**A fast viewer for browsing, measuring and converting an archive of 3D models.** It opens 56 formats, including FBX, OBJ, glTF, STEP and BLEND. It installs on Windows, and the same interface runs in the browser. The interface is in English and Turkish. Your files never leave your device, and they are never moved or modified.
 
-**[Open in the browser](https://mihrimatrix.github.io/model-viewer/uygulama/)** · **[Try it with a sample](https://mihrimatrix.github.io/model-viewer/uygulama/?ornek)** · **[Download for Windows](https://github.com/MihrimatriX/model-viewer/releases)**
+**[Open in the browser](https://mihrimatrix.github.io/model-viewer/uygulama/?dil=en)** · **[Try it with a sample](https://mihrimatrix.github.io/model-viewer/uygulama/?ornek&dil=en)** · **[Download for Windows](https://github.com/MihrimatriX/model-viewer/releases)** · **[Website](https://mihrimatrix.github.io/model-viewer/en/)**
 
-The interface is in Turkish for now.
-
-![The library: folders, collections and tags on the left, model thumbnails on the right](docs/img/kitaplik.webp)
+![The library: folders, collections and tags on the left, model thumbnails on the right](docs/img/en/kitaplik.webp)
 
 ## What it does
 
@@ -18,16 +16,20 @@ The interface is in Turkish for now.
 - **View modes.** Textured, clay, wireframe, UV checker, normals, face orientation and single texture channels.
 - **Export to GLB.** Visible parts, materials, textures and animations go into one file. Choose standard glTF for compatibility, or meshopt and WebP for the smallest file. You can lower the texture size and triangle count.
 
-![Two models compared side by side with their wireframes](docs/img/karsi-tel.webp)
+![Two models compared side by side with their wireframes](docs/img/en/karsi-tel.webp)
 
 ## Install
 
 Download `Model-Viewer-Kurulum-….exe` from [Releases](https://github.com/MihrimatriX/model-viewer/releases) and run it. It needs no administrator rights. The installer is not code-signed, so Windows may warn you: choose **More info → Run anyway**.
 
+The app follows the Windows display language on first start. You can change the language and theme under **Settings**, at the bottom left.
+
+When a new version is out, a download button appears next to the version number. Installing it keeps your settings and tags. To know about it, the app asks GitHub for the latest version number when it starts; it connects to the internet for nothing else, and you can turn this off in **Settings**.
+
 ## Browser version
 
 - Files are read directly from your device. Nothing is uploaded.
-- Chrome and Edge on a computer remember the folders you add and ask for permission again in a new session. In Firefox and Safari you add folders again each time.
+- Chrome and Edge on a computer remember the folders you add and ask for permission again in a new session, unless you choose to allow it on every visit. Chrome does not let sites open the Desktop or Documents folder itself, so pick a folder inside it. In Firefox and Safari you add folders again each time.
 - On phones, heavy models may run out of memory.
 
 ## Formats
@@ -50,6 +52,8 @@ npm run web         # build the browser version and open it
 npm test
 npm run dist        # build the Windows installer into release/
 ```
+
+Interface texts are written in Turkish in the code and wrapped in `tr('…')`; the English lives in `src/en.ts`, and `npm test` catches missing translations.
 
 Built with Electron, React, three.js, glTF-Transform, Assimp, Open CASCADE and web-ifc.
 

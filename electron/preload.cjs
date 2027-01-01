@@ -33,6 +33,11 @@ contextBridge.exposeInMainWorld('api', {
   holdThumbs: (on) => ipcRenderer.send('thumb:hold', on),
   onThumb: on('thumb:done'),
 
+  language: ipcRenderer.sendSync('language:get'),
+  setLanguage: (lang) => ipcRenderer.send('language:set', lang),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  openUpdate: () => ipcRenderer.send('update:open'),
+
   setTheme: (dark) => ipcRenderer.send('window:theme', dark),
   onOpenFiles: on('open-files'),
   ready: () => ipcRenderer.send('renderer:ready'),

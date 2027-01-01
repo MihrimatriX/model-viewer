@@ -22,6 +22,7 @@ import { PDBLoader } from 'three/examples/jsm/loaders/PDBLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Ruler, Unit } from '../format.ts';
 import FORMATS from '../../shared/formats.json';
+import { lang, tr } from '../i18n.ts';
 import { appUrl, assetUrl, webBase } from './assets.ts';
 import { createManager, TextureContext } from './textures.ts';
 import { neutralize, prepareMaterials, type MaterialEntry, type StdMaterial } from './materials.ts';
@@ -42,7 +43,7 @@ export interface FormatInfo {
   unit?: number;
   group: string;
 }
-export const formats = FORMATS as FormatInfo[];
+export const formats = (FORMATS as FormatInfo[]).map((f) => ({ ...f, name: tr(f.name), group: tr(f.group) }));
 export const formatOf = (ext: string) => formats.find((f) => f.ext === ext);
 
 export interface LoadedModel extends Ruler {
@@ -69,8 +70,8 @@ export class UserError extends Error {}
 /** Dosyanın kendisine ulaşılamadı: başka okuyucu denemek anlamsızdır. */
 class FileError extends UserError {}
 
-const MISSING = 'Dosya bulunamadı. Taşınmış ya da silinmiş olabilir.';
-const EMPTY = 'Dosya boş.';
+const MISSING = tr('Dosya bulunamadı. Taşınmış ya da silinmiş olabilir.');
+const EMPTY = tr('Dosya boş.');
 
 interface Parsed {
   object: THREE.Object3D;
@@ -126,7 +127,7 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
   const name = path.split(/[\\/]/).pop()!;
   const ext = name.split('.').pop()!.toLowerCase();
   const format = formatOf(ext);
-  if (!format) throw new UserError(`.${ext} biçimi desteklenmiyor`);
+  if (!format) throw new UserError(tr('.{ad} biçimi desteklenmiyor', { ad: ext }));
 
   onPhase('read');
   const url = assetUrl(path);
@@ -175,7 +176,7 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
     else if (format.engine === 'ifc') parsed = await viaIfc(ctx);
     else if (early) parsed = await early;
     else parsed = await parsers[ext](ctx, draco);
-    if (!hasContent(parsed)) throw new UserError('Dosyada görüntülenebilir geometri yok.');
+    if (!hasContent(parsed)) throw new UserError(tr('Dosyada görüntülenebilir geometri yok.'));
   } catch (first) {
     if (signal?.aborted || first instanceof FileError || format.engine !== 'three' || !ASSIMP_FALLBACK.has(ext)) throw friendly(first, ext);
     // Eski FBX sürümleri gibi durumlarda ikinci bir okuyucu denenir.
@@ -183,7 +184,7 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { o
       textures.missing.clear();
       parsed = await viaAssimp(ctx, draco);
       if (!hasContent(parsed)) throw first;
-      notes.push('Dosya yedek okuyucuyla (assimp) açıldı; bazı malzeme ayrıntıları eksik olabilir.');
+      notes.push(tr('Dosya yedek okuyucuyla (assimp) açıldı; bazı malzeme ayrıntıları eksik olabilir.'));
     } catch {
       throw friendly(first, ext);
     }
@@ -252,14 +253,14 @@ function hideFileLights(root: THREE.Object3D) {
 
 function friendly(e: unknown, ext: string): Error {
   if (ext === 'blend') {
-    return new UserError('Bu .blend dosyası okunamadı. Yeni Blender sürümlerinin dosyaları her zaman çözülemiyor; Blender’dan GLB ya da FBX olarak dışa aktarırsan açılır.');
+    return new UserError(tr('Bu .blend dosyası okunamadı. Yeni Blender sürümlerinin dosyaları her zaman çözülemiyor; Blender’dan GLB ya da FBX olarak dışa aktarırsan açılır.'));
   }
   if (e instanceof UserError) return e;
   const msg = e instanceof Error ? e.message : String(e);
   console.warn(msg);
-  if (/version not supported/i.test(msg)) return new UserError(`FBX sürümü çok eski (${msg.match(/\d{4}/)?.[0] ?? '?'}).`);
-  if (/Invalid array length|allocation failed|out of memory/i.test(msg)) return new UserError('Model belleğe sığmadı.');
-  return new UserError(`Dosya bozuk ya da .${ext} biçiminin desteklenmeyen bir türü.`);
+  if (/version not supported/i.test(msg)) return new UserError(tr('FBX sürümü çok eski ({ad}).', { ad: msg.match(/\d{4}/)?.[0] ?? '?' }));
+  if (/Invalid array length|allocation failed|out of memory/i.test(msg)) return new UserError(tr('Model belleğe sığmadı.'));
+  return new UserError(tr('Dosya bozuk ya da .{ad} biçiminin desteklenmeyen bir türü.', { ad: ext }));
 }
 
 // ---------------------------------------------------------------------------
@@ -297,10 +298,10 @@ function gltfResult(gltf: Awaited<ReturnType<GLTFLoader['parseAsync']>>): Parsed
     }
   }
   const meta: [string, string][] = [];
-  if (asset.version) meta.push(['glTF sürümü', asset.version]);
-  if (asset.generator) meta.push(['Oluşturan', asset.generator]);
-  if (asset.copyright) meta.push(['Telif', asset.copyright]);
-  if (json?.extensionsUsed?.length) meta.push(['Uzantılar', json.extensionsUsed.join(', ')]);
+  if (asset.version) meta.push([tr('glTF sürümü'), asset.version]);
+  if (asset.generator) meta.push([tr('Oluşturan'), asset.generator]);
+  if (asset.copyright) meta.push([tr('Telif'), asset.copyright]);
+  if (json?.extensionsUsed?.length) meta.push([tr('Uzantılar'), json.extensionsUsed.join(', ')]);
   return { object: gltf.scene, clips: gltf.animations, unit: 1, meta };
 }
 
@@ -318,10 +319,10 @@ const parsers: Record<string, Parser> = {
   dae: (c) => {
     const text = c.text();
     const result = new ColladaLoader(c.manager).parse(text, c.base);
-    if (!result?.scene) throw new UserError('Collada dosyası çözümlenemedi.');
+    if (!result?.scene) throw new UserError(tr('Collada dosyası çözümlenemedi.'));
     const tool = text.match(/<authoring_tool>([^<]*)</)?.[1];
     // Yükleyici ölçek ve yukarı ekseni düzeltmesini kendisi uygular; sonuç metredir.
-    return { object: result.scene, clips: result.scene.animations, unit: 1, meta: tool ? [['Oluşturan', tool]] : [] };
+    return { object: result.scene, clips: result.scene.animations, unit: 1, meta: tool ? [[tr('Oluşturan'), tool]] : [] };
   },
 
   '3ds': (c) => ({ object: new TDSLoader(c.manager).parse(c.buffer, c.base) }),
@@ -361,7 +362,7 @@ const parsers: Record<string, Parser> = {
 
   vox: (c) => {
     const result = new VOXLoader().parse(c.buffer) as unknown as { scene?: THREE.Object3D } | undefined;
-    if (!result?.scene) throw new UserError('VOX dosyası çözümlenemedi.');
+    if (!result?.scene) throw new UserError(tr('VOX dosyası çözümlenemedi.'));
     return { object: result.scene };
   },
 
@@ -398,8 +399,8 @@ const parsers: Record<string, Parser> = {
       atoms.setColorAt(i, color.fromBufferAttribute(col, i));
     }
     atoms.name = 'Atomlar';
-    const bonds = new THREE.LineSegments(geometryBonds, new THREE.LineBasicMaterial({ name: 'Bağlar', color: 0x9a9da4 }));
-    bonds.name = 'Bağlar';
+    const bonds = new THREE.LineSegments(geometryBonds, new THREE.LineBasicMaterial({ name: tr('Bağlar'), color: 0x9a9da4 }));
+    bonds.name = tr('Bağlar');
     group.add(atoms, bonds);
     return { object: group };
   },
@@ -410,7 +411,7 @@ const parsers: Record<string, Parser> = {
 /** FBX, OBJ, STL ve PLY: okuma, çözümleme ve köşe birleştirme worker'da; burada yalnızca nesneler kurulur. */
 function viaWorker(c: Ctx, scan: Promise<{ sidecars: string[] }>): Promise<Parsed> {
   return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' });
+    const worker = new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module', name: lang });
     const stop = () => {
       worker.terminate(); // Okuyucunun yüzlerce MB'lık ara belleği anında geri verilir.
       c.signal?.removeEventListener('abort', abort);
@@ -423,7 +424,7 @@ function viaWorker(c: Ctx, scan: Promise<{ sidecars: string[] }>): Promise<Parse
     c.signal?.addEventListener('abort', abort);
     worker.onerror = (e) => {
       stop();
-      reject(new Error(e.message || 'Okuyucu çöktü.'));
+      reject(new Error(e.message || tr('Okuyucu çöktü.')));
     };
     worker.onmessage = (e: MessageEvent<ParseMessage>) => {
       const m = e.data;
@@ -466,9 +467,9 @@ function convert<T>(c: Ctx, engine: string): Promise<T> {
     worker.onmessage = (e) => {
       const m = e.data;
       if (m.read) c.bytes = m.read;
-      else done(() => (m.ok ? resolve(m) : reject(m.code === 'missing' ? new FileError(MISSING) : m.code === 'empty' ? new FileError(EMPTY) : new UserError('Dosya bu okuyucuyla çözümlenemedi.'))));
+      else done(() => (m.ok ? resolve(m) : reject(m.code === 'missing' ? new FileError(MISSING) : m.code === 'empty' ? new FileError(EMPTY) : new UserError(tr('Dosya bu okuyucuyla çözümlenemedi.')))));
     };
-    worker.onerror = (e) => done(() => reject(new Error(e.message || 'Dönüştürücü çöktü.')));
+    worker.onerror = (e) => done(() => reject(new Error(e.message || tr('Dönüştürücü çöktü.'))));
     worker.postMessage({ engine, name: c.name, url: c.url, baseUrl: c.base });
   });
 }
@@ -505,7 +506,7 @@ async function viaOcct(c: Ctx): Promise<Parsed> {
     const key = rgb?.join() ?? 'default';
     let m = palette.get(key);
     if (!m) {
-      m = defaultMaterial(rgb ? `Renk ${palette.size + 1}` : 'Varsayılan');
+      m = defaultMaterial(rgb ? tr('Renk {no}', { no: palette.size + 1 }) : tr('Varsayılan'));
       if (rgb) m.color.setRGB(...rgb, THREE.SRGBColorSpace);
       palette.set(key, m);
     }
@@ -561,7 +562,7 @@ async function viaIfc(c: Ctx): Promise<Parsed> {
       const key = p.color.join();
       let m = palette.get(key);
       if (!m) {
-        m = defaultMaterial(`Renk ${palette.size + 1}`);
+        m = defaultMaterial(tr('Renk {no}', { no: palette.size + 1 }));
         m.color.setRGB(p.color[0], p.color[1], p.color[2], THREE.SRGBColorSpace);
         m.opacity = p.color[3];
         m.transparent = p.color[3] < 1;
@@ -586,5 +587,5 @@ async function viaIfc(c: Ctx): Promise<Parsed> {
       root.add(group);
     }
   }
-  return { object: root, meta: [['Yapı elemanı', String(elements.length)]] };
+  return { object: root, meta: [[tr('Yapı elemanı'), String(elements.length)]] };
 }

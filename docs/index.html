@@ -6,6 +6,9 @@
 <title>Model Viewer: 3B dosyalar için görüntüleyici</title>
 <meta name="description" content="FBX, OBJ, glTF, STEP ve BLEND dahil {{sayi}} biçim. Arşivini gez, modeli ölç, kes, ölçeğini düzelt, GLB olarak kaydet. Windows'ta ya da tarayıcıda.">
 <link rel="canonical" href="https://mihrimatrix.github.io/model-viewer/">
+<link rel="alternate" hreflang="tr" href="https://mihrimatrix.github.io/model-viewer/">
+<link rel="alternate" hreflang="en" href="https://mihrimatrix.github.io/model-viewer/en/">
+<link rel="alternate" hreflang="x-default" href="https://mihrimatrix.github.io/model-viewer/en/">
 <link rel="icon" href="img/simge.png">
 <meta name="theme-color" content="#e9eaec">
 <meta property="og:type" content="website">
@@ -14,6 +17,7 @@
 <meta property="og:image" content="https://mihrimatrix.github.io/model-viewer/img/og.png">
 <meta property="og:url" content="https://mihrimatrix.github.io/model-viewer/">
 <meta property="og:locale" content="tr_TR">
+<meta property="og:locale:alternate" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preload" href="font/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="stil.css">
@@ -26,6 +30,7 @@
   <nav>
     <a href="#bicimler">Biçimler</a>
     <a href="https://github.com/MihrimatriX/model-viewer">GitHub</a>
+    <a href="en/" hreflang="en" lang="en">English</a>
   </nav>
 </header>
 
@@ -37,9 +42,9 @@
     <p>FBX, OBJ, glTF, STEP, BLEND… toplam {{sayi}} biçim. Modelin ölçeğini düzelt, içini kesip bak, tek bir GLB olarak kaydet. Dosyaların cihazından çıkmaz.</p>
     <div class="dugmeler">
       {{indir}}
-      <a class="dugme {{acSinif}}" href="uygulama/">Tarayıcıda aç</a>
+      <a class="dugme {{acSinif}}" href="uygulama/?dil=tr">Tarayıcıda aç</a>
     </div>
-    <p class="ornek">Yanında model yok mu? <a href="uygulama/?ornek">Bu koltukla dene</a></p>
+    <p class="ornek">Yanında model yok mu? <a href="uygulama/?ornek&amp;dil=tr">Bu koltukla dene</a></p>
   </div>
 
   <div class="sahne" id="sahne" data-mod="tel">
@@ -51,10 +56,10 @@
     </div>
     <div class="kunye"><b>39,9K</b> üçgen <b>82,66 × 68,62 × 57,03</b> cm</div>
     <div class="modlar" role="radiogroup" aria-label="Perdenin sağındaki görünüm">
-      <button type="button" role="radio" aria-checked="true" data-mod="tel">Tel kafes</button>
-      <button type="button" role="radio" aria-checked="false" data-mod="uv">UV deseni</button>
-      <button type="button" role="radio" aria-checked="false" data-mod="normal">Normal</button>
-      <button type="button" role="radio" aria-checked="false" data-mod="gri">Gri</button>
+      <button type="button" role="radio" aria-checked="true" data-mod="tel" data-alt="Aynı koltuğun tel kafes görünümü">Tel kafes</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="uv" data-alt="Aynı koltuğun UV deseniyle görünümü">UV deseni</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="normal" data-alt="Aynı koltuğun yüzey normalleri">Normal</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="gri" data-alt="Aynı koltuğun düz gri görünümü">Gri</button>
     </div>
   </div>
 </section>
@@ -138,16 +143,18 @@
       <thead><tr><td></td><th scope="col">Windows</th><th scope="col">Tarayıcı</th></tr></thead>
       <tbody>
         <tr><th scope="row">Kurulum</th><td>Tek dosya, yönetici izni istemez</td><td>Yok</td></tr>
-        <tr><th scope="row">Dosyaların</th><td>Yalnız diskten okunur, internete bağlanmaz</td><td>Cihazında kalır, hiçbir yere yüklenmez</td></tr>
+        <tr><th scope="row">Dosyaların</th><td>Yalnız diskten okunur, hiçbir yere yüklenmez</td><td>Cihazında kalır, hiçbir yere yüklenmez</td></tr>
         <tr><th scope="row">Eklenen klasör</th><td>Hatırlanır</td><td>Bilgisayarda Chrome ve Edge hatırlar</td></tr>
         <tr><th scope="row">Çift tıklayıp açma</th><td>Birlikte aç listesinde</td><td>Sürükleyip bırakarak</td></tr>
+        <tr><th scope="row">Yeni sürüm</th><td>Çıkınca haber verir. Bunun için açılışta GitHub’a sorar, kapatabilirsin</td><td>Her zaman en yenisi</td></tr>
+        <tr><th scope="row">Dil</th><td>Türkçe ve İngilizce</td><td>Türkçe ve İngilizce</td></tr>
         <tr><th scope="row">Telefon</th><td>Yok</td><td>Çalışır, ağır modelde bellek yetmeyebilir</td></tr>
       </tbody>
     </table>
   </div>
   <div class="dugmeler">
     {{indir}}
-    <a class="dugme {{acSinif}}" href="uygulama/">Tarayıcıda aç</a>
+    <a class="dugme {{acSinif}}" href="uygulama/?dil=tr">Tarayıcıda aç</a>
   </div>
   {{indirNot}}
 </section>

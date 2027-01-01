@@ -65,6 +65,13 @@ interface Window {
     holdThumbs(on: boolean): void;
     onThumb(cb: (path: string, record: ThumbRecord, up?: string) => void): () => void;
     setTheme(dark: boolean): void;
+    /** Yalnızca masaüstü: seçilen ya da işletim sisteminin dili. Web'de i18n.ts kendisi bulur. */
+    language?: string;
+    /** Kaydeder ve arayüzü yeni dille yeniden yükler. */
+    setLanguage(lang: string): void;
+    /** Yalnızca masaüstü: yayımlanmış daha yeni sürümün numarası, yoksa null. */
+    checkUpdate?(): Promise<string | null>;
+    openUpdate?(): void;
     onOpenFiles(cb: (paths: string[]) => void): () => void;
     ready(): void;
     onThumbJob(cb: (id: string, file: ThumbRequest) => void): () => void;

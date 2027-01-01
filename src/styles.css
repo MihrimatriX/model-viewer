@@ -85,6 +85,7 @@ b, strong { font-weight: 600; }
 .segmented { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--chrome); box-shadow: inset 0 0 0 1px var(--line); }
 .segmented button { height: 26px; padding: 0 10px; border-radius: 5px; color: var(--muted); white-space: nowrap; }
 .segmented button:hover { color: var(--text); }
+.field .segmented button { flex: 1; }
 .segmented button[aria-checked='true'] { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 
 select {
@@ -94,6 +95,11 @@ input[type='range'] { appearance: none; height: 16px; margin: 0; background: non
 input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--line) var(--fill, 0%)); }
 input[type='range']::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5px; border-radius: 50%; background: var(--accent); }
 input[type='range']:hover::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft); }
+/* Firefox: aynı görünüm, kendi adlarıyla. Seçiciler birleştirilemez, tanımadığı ad bütün kuralı düşürür. */
+input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+input[type='range']::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+input[type='range']::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: var(--accent); }
+input[type='range']:hover::-moz-range-thumb { box-shadow: 0 0 0 4px var(--accent-soft); }
 input[type='checkbox'] { accent-color: var(--accent); width: 14px; height: 14px; margin: 0; }
 kbd { font: inherit; font-size: 11px; color: var(--faint); margin-left: auto; padding-left: 16px; }
 
@@ -346,8 +352,8 @@ kbd { font: inherit; font-size: 11px; color: var(--faint); margin-left: auto; pa
 .library main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sidebar { width: 252px; flex: none; display: flex; flex-direction: column; padding: 10px 8px; background: var(--chrome); border-right: 1px solid var(--line); }
 .sidebar-scroll { flex: 1; min-height: 0; overflow-y: auto; margin-right: -8px; padding-right: 8px; }
-.sidebar button:not(.twist, .btn) { display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px; border-radius: 7px; text-align: left; min-width: 0; color: var(--muted); flex: none; }
-.sidebar button:not(.twist, .btn):hover { background: var(--hover); color: var(--text); }
+.sidebar button:not(.twist, .btn, .segmented *) { display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px; border-radius: 7px; text-align: left; min-width: 0; color: var(--muted); flex: none; }
+.sidebar button:not(.twist, .btn, .segmented *):hover { background: var(--hover); color: var(--text); }
 .sidebar button[aria-current='true'] { background: var(--raised) !important; color: var(--text) !important; }
 .sidebar [data-over] { background: var(--accent-soft) !important; color: var(--accent-text) !important; box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: 7px; }
 .sidebar button span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -358,10 +364,11 @@ kbd { font: inherit; font-size: 11px; color: var(--faint); margin-left: auto; pa
 .side-note { padding: 0 9px 4px; color: var(--faint); font-size: 12px; text-wrap: pretty; }
 .folder-row { display: flex; align-items: center; }
 .folder-row > button:last-child { flex: 1; padding-left: 5px !important; }
-.sidebar .theme { margin-top: 8px; }
-.version { display: flex; justify-content: space-between; padding: 6px 9px 0; color: var(--faint); font-size: 12px; }
+.sidebar .prefs { margin-top: 8px; }
+.version { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; padding: 4px 9px 0; color: var(--faint); font-size: 12px; }
 .version a { color: inherit; }
 .version a:hover { color: var(--text); }
+.version .btn { color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
 .name-input { width: 100%; height: 30px; padding: 0 9px; border: 0; border-radius: 7px; background: var(--raised); outline: 1.5px solid var(--accent); outline-offset: -1.5px; user-select: text; }
 
 .tag-dot { display: inline-block; width: 9px; height: 9px; margin: 0 3px; border-radius: 50%; flex: none; background: hsl(var(--hue) 62% 58%); }
@@ -565,7 +572,7 @@ kbd { font: inherit; font-size: 11px; color: var(--faint); margin-left: auto; pa
   .dock .btn:not(.mode) { width: 38px; }
   .find { width: 36px; height: 32px; }
   .segmented button { height: 32px; }
-  .check, .list button, .menu button, .sidebar button:not(.twist, .btn) { min-height: 38px; }
+  .check, .list button, .menu button, .sidebar button:not(.twist, .btn, .segmented *) { min-height: 38px; }
   .chips button { height: 30px; border-radius: 15px; }
   .twist { width: 24px; }
   /* iPhone, yazısı 16 pikselden küçük kutuya dokununca sayfayı büyütür. */

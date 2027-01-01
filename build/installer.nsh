@@ -1,5 +1,9 @@
 ; Uygulamayı "Birlikte aç" listesine ekler. Hiçbir uzantının varsayılan programını değiştirmez;
 ; varsayılan yapmak isteyen bunu Windows'tan seçer.
+;
+; electron-builder, kurulum dosyasının bir kopyasını kendi güncelleyicisi için saklar. O güncelleyici burada
+; kullanılmadığından kopya yalnızca yer kaplar (110 MB'tan fazla); kurulurken de kaldırılırken de silinir.
+!define MV_STORE "$LOCALAPPDATA\model-viewer-updater"
 !define MV_PROGID "ModelViewer.Model"
 
 !macro MvEachExt ACTION
@@ -38,7 +42,12 @@
 !macroend
 
 !macro customInstall
-  WriteRegStr SHELL_CONTEXT "Software\Classes\${MV_PROGID}" "" "3B model"
+  ${If} $LANGUAGE == 1055
+    WriteRegStr SHELL_CONTEXT "Software\Classes\${MV_PROGID}" "" "3B model"
+  ${Else}
+    WriteRegStr SHELL_CONTEXT "Software\Classes\${MV_PROGID}" "" "3D model"
+  ${EndIf}
+  RMDir /r "${MV_STORE}"
   WriteRegStr SHELL_CONTEXT "Software\Classes\${MV_PROGID}\DefaultIcon" "" "$INSTDIR\${APP_EXECUTABLE_FILENAME},0"
   WriteRegStr SHELL_CONTEXT "Software\Classes\${MV_PROGID}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   !insertmacro MvEachExt MvAdd
@@ -48,5 +57,6 @@
 !macro customUnInstall
   !insertmacro MvEachExt MvRemove
   DeleteRegKey SHELL_CONTEXT "Software\Classes\${MV_PROGID}"
+  RMDir /r "${MV_STORE}"
   System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
 !macroend

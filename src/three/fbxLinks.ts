@@ -1,5 +1,6 @@
 // three.js'in FBX okuyucusu 3ds Max ve Maya'nın PBR malzemelerindeki texture bağlantılarını atlar.
 // Bu modül o bağlantıları dosyadan doğrudan okur: hangi malzeme, hangi texture, hangi kanal.
+import { tr } from '../i18n.ts';
 import type { Kind } from './textureMatch.ts';
 
 export interface FbxLink {
@@ -88,7 +89,7 @@ export function fbxMeta(buffer: ArrayBuffer): [string, string][] {
   const head = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16384)));
   const binary = head.startsWith('Kaydara FBX Binary');
   const version = binary ? new DataView(buffer).getUint32(23, true) : Number(head.match(/FBXVersion:\s*(\d+)/)?.[1]);
-  if (version) meta.push(['FBX sürümü', `${(version / 1000).toFixed(1)} ${binary ? '(ikili)' : '(metin)'}`]);
+  if (version) meta.push([tr('FBX sürümü'), `${(version / 1000).toFixed(1)} ${binary ? tr('(ikili)') : tr('(metin)')}`]);
   let creator: string | undefined;
   if (binary) {
     // "Creator" düğümünün değeri: 'S' + uint32 uzunluk + metin.
@@ -98,6 +99,6 @@ export function fbxMeta(buffer: ArrayBuffer): [string, string][] {
       if (len < 200) creator = head.slice(at + 12, at + 12 + len);
     }
   } else creator = head.match(/Creator:\s*"([^"]+)"/)?.[1];
-  if (creator?.trim()) meta.push(['Oluşturan', creator.trim()]);
+  if (creator?.trim()) meta.push([tr('Oluşturan'), creator.trim()]);
   return meta;
 }

@@ -4,6 +4,7 @@ import { commands } from '../actions.ts';
 import { groupFiles, idOf, searcher } from '../library.ts';
 import { activate, activeSession, allFiles, compareWith, openFiles, useStore } from '../store.ts';
 import { num, parentDir } from '../format.ts';
+import { fold, tr } from '../i18n.ts';
 import { cachedThumb } from './thumbs.ts';
 
 interface Item {
@@ -39,19 +40,19 @@ function Panel({ compare }: { compare: boolean }) {
 
   const models = useMemo(() => groupFiles(allFiles(), useStore.getState().covers), [scans]);
   const sections = useMemo(() => {
-    const words = query.toLocaleLowerCase('tr').split(/\s+/).filter(Boolean);
-    const hit = (text: string) => words.every((w) => text.toLocaleLowerCase('tr').includes(w));
+    const words = fold(query).split(/\s+/).filter(Boolean);
+    const hit = (text: string) => words.every((w) => fold(text).includes(w));
     const out: { title: string; items: Item[] }[] = [];
     const open = tabs.filter((t) => !t.peek && (!compare || t.id !== active) && hit(t.name));
     const opened = {
-      title: 'Açık sekmeler',
+      title: tr('Açık sekmeler'),
       items: open.map((t) => ({ id: t.id, label: t.name, note: parentDir(t.path), thumb: cachedThumb(t.path)?.url ?? null, run: () => (compare ? compareWith(t.id) : activate(t.id)) })),
     };
     const match = searcher(query, useStore.getState().tags);
     const openPaths = new Set(tabs.map((t) => idOf(t.path)));
     const found = (match || compare ? models : []).filter((g) => (!match || g.files.some(match)) && !g.files.every((f) => openPaths.has(idOf(f.path))));
     const library = {
-      title: found.length > MAX_MODELS ? `Modeller (ilk ${MAX_MODELS}, toplam ${num(found.length)})` : 'Modeller',
+      title: found.length > MAX_MODELS ? tr('Modeller (ilk {ilk}, toplam {toplam})', { ilk: MAX_MODELS, toplam: num(found.length) }) : tr('Modeller'),
       items: found.slice(0, MAX_MODELS).map(({ main: f }) => ({
         id: f.path, label: f.name, note: parentDir(f.path), thumb: cachedThumb(f.path)?.url ?? null, run: (background: boolean) => (compare ? compareWith(f) : openFiles([f], { background })),
       })),
@@ -60,7 +61,7 @@ function Panel({ compare }: { compare: boolean }) {
     else {
       const ready = !!activeSession();
       const usable = commands().filter((c) => (!c.model || ready) && hit(c.label));
-      const cmds = { title: 'Komutlar', items: usable.map((c) => ({ id: c.label, label: c.label, key: c.key, on: c.on, run: () => void c.run() })) };
+      const cmds = { title: tr('Komutlar'), items: usable.map((c) => ({ id: c.label, label: c.label, key: c.key, on: c.on, run: () => void c.run() })) };
       out.push(...(words.length ? [cmds, opened, library] : [opened, cmds]));
     }
     return out.filter((s) => s.items.length);
@@ -81,7 +82,7 @@ function Panel({ compare }: { compare: boolean }) {
   let n = -1;
   return (
     <div className="palette-back" onPointerDown={(e) => e.target === e.currentTarget && close()}>
-      <div className="palette" role="dialog" aria-label={compare ? 'Karşılaştırılacak model' : 'Komut ara'}>
+      <div className="palette" role="dialog" aria-label={compare ? tr('Karşılaştırılacak model') : tr('Komut ara')}>
         <label>
           <Search size={17} aria-hidden />
           <input
@@ -90,7 +91,7 @@ function Panel({ compare }: { compare: boolean }) {
             aria-expanded
             aria-controls="palette-list"
             aria-activedescendant={current >= 0 ? `palette-${current}` : undefined}
-            placeholder={compare ? 'Karşılaştırılacak modeli ara' : 'Komut, sekme ya da model ara'}
+            placeholder={compare ? tr('Karşılaştırılacak modeli ara') : tr('Komut, sekme ya da model ara')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -107,7 +108,7 @@ function Panel({ compare }: { compare: boolean }) {
           <kbd>Esc</kbd>
         </label>
         <div className="palette-list" role="listbox" id="palette-list" ref={list}>
-          {!flat.length && <p className="empty">{query ? 'Eşleşen bir şey yok.' : 'Arşivde karşılaştırılacak başka model yok.'}</p>}
+          {!flat.length && <p className="empty">{query ? tr('Eşleşen bir şey yok.') : tr('Arşivde karşılaştırılacak başka model yok.')}</p>}
           {sections.map((s) => (
             <div key={s.title} role="group" aria-label={s.title}>
               <h3>{s.title}</h3>
@@ -118,7 +119,7 @@ function Panel({ compare }: { compare: boolean }) {
                     {item.thumb !== undefined && <span className="mini">{item.thumb ? <img src={item.thumb} alt="" /> : <FileBox size={16} strokeWidth={1.3} aria-hidden />}</span>}
                     <span className="palette-label">{item.label}</span>
                     {item.note && <small>{item.note}</small>}
-                    {item.on && <Check size={14} aria-label="Açık" />}
+                    {item.on && <Check size={14} aria-label={tr('Etkin')} />}
                     {item.key && <kbd>{item.key}</kbd>}
                   </div>
                 );

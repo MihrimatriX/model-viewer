@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
+import { tr } from '../i18n.ts';
 import { focusLibrarySearch, hideSelected, MODES, openPalette, toggleMeasuring, togglePlay, toggleSection } from '../actions.ts';
 import {
-  activate, activeSession, closePeek, closeTab, compareWith, cycleTab, openPaths, peeking, reopenClosed, restore, selectObject, setMeasuring, setSection, setSettings, step, useStore, viewer,
+  activate, activeSession, closePeek, closeTab, compareWith, cycleTab, openPaths, peeking, reopenClosed, restore, selectObject, setMeasuring, setSection, setSettings, step, useStore, viewer, watchUpdates,
 } from '../store.ts';
 import { ContextMenu } from './bits.tsx';
 import { ExportDialog } from './ExportDialog.tsx';
@@ -21,6 +22,7 @@ export function App() {
     void restore().then(() => {
       window.api.onOpenFiles((paths) => void openPaths(paths));
       window.api.ready();
+      watchUpdates();
     });
     window.addEventListener('keydown', onKey);
     window.addEventListener('keydown', onPeekKey, true);
@@ -177,8 +179,8 @@ function DropZone() {
   const images = over === 'images' && active;
   return (
     <div className="dropzone">
-      <strong>{images ? 'Texture olarak uygula' : 'Aç'}</strong>
-      <span>{images ? 'Kanal, dosya adından anlaşılır.' : 'Her model kendi sekmesinde açılır, klasörler kütüphaneye eklenir.'}</span>
+      <strong>{images ? tr('Texture olarak uygula') : tr('Aç')}</strong>
+      <span>{images ? tr('Kanal, dosya adından anlaşılır.') : tr('Her model kendi sekmesinde açılır, klasörler kütüphaneye eklenir.')}</span>
     </div>
   );
 }

@@ -153,7 +153,8 @@ footer p { max-width: 90ch; }
   body { font-size: 16px; }
   .dugme { flex: 1 1 100%; justify-content: center; }
   .dugmeler { width: 100%; }
-  .modlar button { padding: 0 12px; }
+  .modlar { gap: 0; }
+  .modlar button { padding: 0 10px; }
   .cizim { --boy: 320px; }
   table, tbody, tr, th, td { display: block; }
   thead { display: none; }
@@ -162,6 +163,12 @@ footer p { max-width: 90ch; }
   tbody td { display: flex; padding: 2px 0; border: 0; }
   tbody td::before { flex: 0 0 82px; color: var(--sonuk); content: 'Windows'; }
   tbody td:last-child::before { content: 'Tarayıcı'; }
+  tbody td:last-child:lang(en)::before { content: 'Browser'; }
+  .ust { gap: 16px; }
+  .ust nav { gap: 16px; }
+}
+@media (max-width: 380px) {
+  .ust nav a:first-child { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

@@ -3,7 +3,8 @@ import { useLayoutEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { ArrowLeftRight, FlipHorizontal2, Undo2, X } from 'lucide-react';
 import { activate, activeSession, compareWith, sessionOf, setMeasuring, setSection, setTrueScale, useStore, viewer, type Tab } from '../store.ts';
-import { dimensions, fill, lengthText, num, short, unitFor, UNITS } from '../format.ts';
+import { dimensions, fill, lengthText, num, short, unitFor, unitLabel } from '../format.ts';
+import { tr } from '../i18n.ts';
 import type { Session } from '../three/viewer.ts';
 import { IconButton, Segmented } from './bits.tsx';
 import { LengthInput } from './Scale.tsx';
@@ -53,24 +54,24 @@ export function MeasureStrip({ session }: { session: Session }) {
     viewer?.invalidate();
   };
   return (
-    <div className="strip" role="group" aria-label="Ölçüm">
+    <div className="strip" role="group" aria-label={tr('Ölçüm')}>
       {last ? (
         <span className="deltas">
           {moving ? (
             <b>{lengthText(length, model)}</b>
           ) : (
-            <label className="real">Gerçek uzunluk <LengthInput session={session} length={length} as={as} label="Ölçülen yerin gerçek uzunluğu" /> {as ? UNITS[as].label : 'birim'}</label>
+            <label className="real">{tr('Gerçek uzunluk')} <LengthInput session={session} length={length} as={as} label={tr('Ölçülen yerin gerçek uzunluğu')} /> {unitLabel(as)}</label>
           )}
           {(['x', 'y', 'z'] as const).map((k) => (
             <span key={k}><i className={`axis-${k}`}>{k.toUpperCase()}</i> {lengthText(Math.abs(last.a[k] - last.b[k]), model)}</span>
           ))}
         </span>
       ) : (
-        <span>Modelde iki nokta seç. İmleç yakındaki köşelere oturur.</span>
+        <span>{tr('Modelde iki nokta seç. İmleç yakındaki köşelere oturur.')}</span>
       )}
-      <IconButton icon={Undo2} label="Son noktayı geri al (Backspace)" disabled={m.empty} onClick={() => (m.undo(), changed())} />
-      <button type="button" className="btn" disabled={m.empty} onClick={() => (m.clear(), changed())}>Temizle</button>
-      <IconButton icon={X} label="Ölçümü bitir (Esc)" onClick={() => setMeasuring(false)} />
+      <IconButton icon={Undo2} label={tr('Son noktayı geri al (Backspace)')} disabled={m.empty} onClick={() => (m.undo(), changed())} />
+      <button type="button" className="btn" disabled={m.empty} onClick={() => (m.clear(), changed())}>{tr('Temizle')}</button>
+      <IconButton icon={X} label={tr('Ölçümü bitir (Esc)')} onClick={() => setMeasuring(false)} />
     </div>
   );
 }
@@ -78,20 +79,20 @@ export function MeasureStrip({ session }: { session: Session }) {
 // --- Kesit ---------------------------------------------------------------------------
 
 const AXES = [
-  { id: 'x' as const, label: 'X', title: 'Yandan kes' },
-  { id: 'y' as const, label: 'Y', title: 'Yukarıdan kes' },
-  { id: 'z' as const, label: 'Z', title: 'Önden kes' },
+  { id: 'x' as const, label: 'X', title: tr('Yandan kes') },
+  { id: 'y' as const, label: 'Y', title: tr('Yukarıdan kes') },
+  { id: 'z' as const, label: 'Z', title: tr('Önden kes') },
 ];
 
 export function SectionStrip({ session }: { session: Session }) {
   const section = useStore((s) => s.section)!;
   const length = session.stats.size[section.axis];
   return (
-    <div className="strip" role="group" aria-label="Kesit">
-      <Segmented label="Kesit ekseni" value={section.axis} options={AXES} onChange={(axis) => setSection({ ...section, axis })} />
+    <div className="strip" role="group" aria-label={tr('Kesit')}>
+      <Segmented label={tr('Kesit ekseni')} value={section.axis} options={AXES} onChange={(axis) => setSection({ ...section, axis })} />
       <input
         type="range"
-        aria-label="Kesit konumu"
+        aria-label={tr('Kesit konumu')}
         min={0}
         max={1}
         step={0.001}
@@ -100,8 +101,8 @@ export function SectionStrip({ session }: { session: Session }) {
         onChange={(e) => setSection({ ...section, at: +e.target.value })}
       />
       <output>{lengthText(length * section.at, session.model)}</output>
-      <IconButton icon={FlipHorizontal2} label="Diğer tarafı göster" active={section.flip} onClick={() => setSection({ ...section, flip: !section.flip })} />
-      <IconButton icon={X} label="Kesiti kapat (Esc)" onClick={() => setSection(null)} />
+      <IconButton icon={FlipHorizontal2} label={tr('Diğer tarafı göster')} active={section.flip} onClick={() => setSection({ ...section, flip: !section.flip })} />
+      <IconButton icon={X} label={tr('Kesiti kapat (Esc)')} onClick={() => setSection(null)} />
     </div>
   );
 }
@@ -115,7 +116,7 @@ function PaneLabel({ tab, session, side }: { tab: Tab; session: Session; side: '
     <div className={`pane-label ${side}`}>
       <strong title={tab.path}><span className="ext">{tab.ext}</span> {tab.name.replace(/\.[^.]+$/, '')}</strong>
       <span>
-        <b>{short(s.triangles)}</b> üçgen · <b>{num(s.materials)}</b> malzeme · <b>{num(s.textures)}</b> texture
+        <b>{short(s.triangles)}</b> {tr('üçgen', { n: s.triangles })} · <b>{num(s.materials)}</b> {tr('malzeme', { n: s.materials })} · <b>{num(s.textures)}</b> {tr('texture', { n: s.textures })}
         <br />
         <b>{d.values.join(' × ')}</b> {d.unit}
       </span>
@@ -150,22 +151,22 @@ export function CompareStrip() {
   const b = sessionOf(other?.id ?? null);
   const scalable = !!a?.model.unit && !!b?.model.unit;
   return (
-    <div className="strip" role="group" aria-label="Karşılaştırma">
+    <div className="strip" role="group" aria-label={tr('Karşılaştırma')}>
       {b ? (
         <>
           <Segmented
-            label="Boy"
+            label={tr('Boy')}
             value={real && scalable ? 'real' : 'fit'}
             options={[
-              { id: 'fit', label: 'Aynı boyda', title: 'İki model de alanı doldurur' },
-              { id: 'real', label: 'Kendi ölçüsünde', title: 'Modeller dosyalarında yazan ölçülerle durur' },
+              { id: 'fit', label: tr('Aynı boyda'), title: tr('İki model de alanı doldurur') },
+              { id: 'real', label: tr('Kendi ölçüsünde'), title: tr('Modeller dosyalarında yazan ölçülerle durur') },
             ]}
             onChange={(v) => setTrueScale(v === 'real')}
           />
-          {!scalable && <span>Birimi olmayan model var. Bilgi panelinden birimini seç.</span>}
+          {!scalable && <span>{tr('Birimi olmayan model var. Bilgi panelinden birimini seç.')}</span>}
           <IconButton
             icon={ArrowLeftRight}
-            label="Yerlerini değiştir"
+            label={tr('Yerlerini değiştir')}
             onClick={() => {
               if (!other) return;
               activate(other.id);
@@ -174,9 +175,9 @@ export function CompareStrip() {
           />
         </>
       ) : (
-        <span className="busy">{other?.status === 'error' ? `${other.name} açılamadı` : `${other?.name} yükleniyor…`}</span>
+        <span className="busy">{tr(other?.status === 'error' ? '{ad} açılamadı' : '{ad} yükleniyor…', { ad: other?.name ?? '' })}</span>
       )}
-      <IconButton icon={X} label="Karşılaştırmayı kapat (Esc)" onClick={() => compareWith(null)} />
+      <IconButton icon={X} label={tr('Karşılaştırmayı kapat (Esc)')} onClick={() => compareWith(null)} />
     </div>
   );
 }

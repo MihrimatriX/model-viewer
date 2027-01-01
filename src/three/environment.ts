@@ -1,12 +1,14 @@
 import * as THREE from 'three';
+import { tr } from '../i18n.ts';
+import { makeCanvas } from './canvas.ts';
 
 export type EnvPreset = 'studio' | 'soft' | 'sun' | 'contrast';
 
 export const ENV_PRESETS: { id: EnvPreset; label: string }[] = [
-  { id: 'studio', label: 'Stüdyo' },
-  { id: 'soft', label: 'Yumuşak' },
-  { id: 'sun', label: 'Gün ışığı' },
-  { id: 'contrast', label: 'Kontrast' },
+  { id: 'studio', label: tr('Stüdyo') },
+  { id: 'soft', label: tr('Yumuşak') },
+  { id: 'sun', label: tr('Gün ışığı') },
+  { id: 'contrast', label: tr('Kontrast') },
 ];
 
 /** Ana ışık şiddeti ve ortam çarpanı. */
@@ -91,7 +93,7 @@ export class Environments {
 
 /** Modelin arkasında aydınlanan, kenarlara doğru koyulaşan fon. Bantlaşmasın diye hafif grenlidir. */
 export function backdropTexture(center: string, edge: string): THREE.Texture {
-  const c = new OffscreenCanvas(640, 640);
+  const c = makeCanvas(640, 640);
   const g = c.getContext('2d')!;
   const grad = g.createRadialGradient(c.width * 0.5, c.height * 0.44, 0, c.width * 0.5, c.height * 0.5, c.width * 0.72);
   grad.addColorStop(0, center);
@@ -115,7 +117,7 @@ export function backdropTexture(center: string, edge: string): THREE.Texture {
 export function checkerTexture(flipY: boolean): THREE.Texture {
   const n = 8;
   const cell = 128;
-  const c = new OffscreenCanvas(n * cell, n * cell);
+  const c = makeCanvas(n * cell, n * cell);
   const g = c.getContext('2d')!;
   g.textAlign = 'center';
   g.textBaseline = 'middle';

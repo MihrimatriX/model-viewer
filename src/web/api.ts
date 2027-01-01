@@ -1,5 +1,6 @@
 // Masaüstünde Electron'un verdiği köprünün tarayıcı karşılığı. Dosyalar sunucuya gitmez:
 // sayfa onları service worker'a verir, okuyucular oradan alır.
+import { tr } from '../i18n.ts';
 import { useWebAssets } from '../three/assets.ts';
 import { access, addFiles, classify, describe, fileAt, fileLeaf, freeName, fromDrop, known, pickFiles, pickFolder, restore, save, scanFolder, scanTextures, siblings } from './files.ts';
 import sampleUrl from './ornek.glb?url';
@@ -81,8 +82,8 @@ window.api = {
 
   sample: async () => {
     const res = await fetch(sampleUrl);
-    if (!res.ok) throw new Error(`Örnek model indirilemedi (${res.status})`);
-    return addFiles([fileLeaf(new File([await res.blob()], 'Koltuk.glb'))]);
+    if (!res.ok) throw new Error(String(res.status));
+    return addFiles([fileLeaf(new File([await res.blob()], `${tr('Koltuk')}.glb`))]);
   },
 
   pickModels: () => pickFiles('models'),
@@ -100,6 +101,7 @@ window.api = {
   onThumb,
 
   setTheme: nothing,
+  setLanguage: () => location.reload(), // Seçim, sayfa kapanırken ayarlarla birlikte kaydedilir.
   onOpenFiles: () => nothing,
   ready: nothing,
   onThumbJob: () => nothing,

@@ -1,16 +1,18 @@
 import { useMemo, useState } from 'react';
-import { ChevronRight, Clock, Folder, FolderPlus, Layers, Moon, Plus, Star, Sun } from 'lucide-react';
+import { ChevronRight, Clock, Folder, FolderPlus, Layers, Plus, Settings, Star } from 'lucide-react';
 import {
-  addFolder, addToCollection, createCollection, patchCollection, removeCollection, removeFolder, renameTag, rescan, setSettings, tagFiles, toast, useStore, type Source,
+  addFolder, addToCollection, createCollection, patchCollection, removeCollection, removeFolder, renameTag, rescan, setLanguage, setSettings, tagFiles, toast, useStore, type Source,
 } from '../store.ts';
 import { tagCounts } from '../library.ts';
 import { leaf, num } from '../format.ts';
+import { lang, LANGS, tr } from '../i18n.ts';
 import { isWeb } from '../platform.ts';
-import { openMenu } from './bits.tsx';
+import { Check, openMenu, Popover, Segmented } from './bits.tsx';
 import { TagDot } from './Tags.tsx';
 
 const EMPTY: FileInfo[] = [];
-const collator = new Intl.Collator('tr', { numeric: true });
+const THEMES = [{ id: 'dark' as const, label: tr('Koyu') }, { id: 'light' as const, label: tr('Açık') }];
+const collator = new Intl.Collator(lang, { numeric: true });
 export const join = (root: string, dir: string) => `${root.replace(/\\+$/, '')}\\${dir}`;
 export const pickFolders = async () => {
   for (const f of await window.api.pickFolders()) await addFolder(f);
@@ -73,42 +75,42 @@ export function Sidebar({ source }: { source: Source }) {
   const favorites = useStore((s) => s.favorites.length);
   const collections = useStore((s) => s.collections);
   const tags = useStore((s) => s.tags);
-  const theme = useStore((s) => s.settings.theme);
+  const update = useStore((s) => s.update);
   const [naming, setNaming] = useState<string | null>(null); // Adı yazılan koleksiyon ya da "#etiket".
   const known = useMemo(() => tagCounts(tags), [tags]);
   const go = (s: Source) => useStore.setState({ source: s });
   const create = (files: FileInfo[] = []) => {
-    const id = createCollection('Yeni koleksiyon', files);
+    const id = createCollection(tr('Yeni koleksiyon'), files);
     setNaming(id);
   };
   const dropNew = useDrop(create);
   return (
-    <nav className="sidebar" aria-label="Kütüphane">
+    <nav className="sidebar" aria-label={tr('Kütüphane')}>
       <div className="sidebar-scroll">
         <button type="button" aria-current={source.kind === 'recent'} onClick={() => go({ kind: 'recent' })}>
-          <Clock size={15} aria-hidden /> <span>Son açılanlar</span> <small>{num(recents)}</small>
+          <Clock size={15} aria-hidden /> <span>{tr('Son açılanlar')}</span> <small>{num(recents)}</small>
         </button>
         <button type="button" aria-current={source.kind === 'favorites'} onClick={() => go({ kind: 'favorites' })}>
-          <Star size={15} aria-hidden /> <span>Favoriler</span> <small>{num(favorites)}</small>
+          <Star size={15} aria-hidden /> <span>{tr('Favoriler')}</span> <small>{num(favorites)}</small>
         </button>
 
         <h2>
-          Arşiv klasörleri
-          <button type="button" className="btn btn-icon" aria-label="Arşiv klasörü ekle" title="Arşiv klasörü ekle" onClick={pickFolders}><FolderPlus size={15} aria-hidden /></button>
+          {tr('Arşiv klasörleri')}
+          <button type="button" className="btn btn-icon" aria-label={tr('Arşiv klasörü ekle')} title={tr('Arşiv klasörü ekle')} onClick={pickFolders}><FolderPlus size={15} aria-hidden /></button>
         </h2>
         {folders.map((f) => <FolderTree key={f} root={f} source={source} go={go} />)}
-        {!folders.length && <p className="side-note">Model klasörünü ekle, içindekiler burada listelensin.</p>}
+        {!folders.length && <p className="side-note">{tr('Model klasörünü ekle, içindekiler burada listelensin.')}</p>}
 
         <h2 {...dropNew}>
-          Koleksiyonlar
-          <button type="button" className="btn btn-icon" aria-label="Yeni koleksiyon" title="Yeni koleksiyon" onClick={() => create()}><Plus size={15} aria-hidden /></button>
+          {tr('Koleksiyonlar')}
+          <button type="button" className="btn btn-icon" aria-label={tr('Yeni koleksiyon')} title={tr('Yeni koleksiyon')} onClick={() => create()}><Plus size={15} aria-hidden /></button>
         </h2>
         {collections.map((c) =>
           naming === c.id ? (
             <NameInput
               key={c.id}
               value={c.name}
-              label="Koleksiyon adı"
+              label={tr('Koleksiyon adı')}
               done={(name) => {
                 if (name) patchCollection(c.id, { name });
                 setNaming(null);
@@ -118,15 +120,15 @@ export function Sidebar({ source }: { source: Source }) {
             <CollectionRow key={c.id} id={c.id} name={c.name} count={c.files.length} current={source.kind === 'collection' && source.id === c.id} go={go} rename={() => setNaming(c.id)} />
           ),
         )}
-        {!collections.length && <p className="side-note">Modelleri klasörlerini değiştirmeden bir araya getir.</p>}
+        {!collections.length && <p className="side-note">{tr('Modelleri klasörlerini değiştirmeden bir araya getir.')}</p>}
 
-        {known.length > 0 && <h2>Etiketler</h2>}
+        {known.length > 0 && <h2>{tr('Etiketler')}</h2>}
         {known.map(([t, n]) =>
           naming === `#${t}` ? (
             <NameInput
               key={t}
               value={t}
-              label="Etiket adı"
+              label={tr('Etiket adı')}
               done={(name) => {
                 if (name && name !== t) renameTag(t, name);
                 setNaming(null);
@@ -137,15 +139,39 @@ export function Sidebar({ source }: { source: Source }) {
           ),
         )}
       </div>
-      <button type="button" className="theme" onClick={() => setSettings({ theme: theme === 'dark' ? 'light' : 'dark' })}>
-        {theme === 'dark' ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
-        <span>{theme === 'dark' ? 'Açık tema' : 'Koyu tema'}</span>
-      </button>
+      <Preferences />
       <p className="version">
-        Sürüm {__VERSION__}
-        {isWeb && <a href="https://github.com/MihrimatriX/model-viewer" target="_blank" rel="noreferrer">Kaynak kodu</a>}
+        {tr('Sürüm {ad}', { ad: __VERSION__ })}
+        {isWeb && <a href="https://github.com/MihrimatriX/model-viewer" target="_blank" rel="noreferrer">{tr('Kaynak kodu')}</a>}
+        {update && <button type="button" className="btn mini" title={tr('İndirme sayfasını tarayıcıda aç')} onClick={() => window.api.openUpdate?.()}>{tr('{ad} çıktı, indir', { ad: update })}</button>}
       </p>
     </nav>
+  );
+}
+
+function Preferences() {
+  const { theme, updates } = useStore((s) => s.settings);
+  return (
+    <Popover
+      label={tr('Ayarlar')}
+      align="start"
+      up
+      trigger={(open, toggle) => (
+        <button type="button" className="prefs" aria-expanded={open} onClick={toggle}>
+          <Settings size={15} aria-hidden /> <span>{tr('Ayarlar')}</span>
+        </button>
+      )}
+    >
+      <div className="field">
+        <span>{tr('Tema')}</span>
+        <Segmented label={tr('Tema')} value={theme} options={THEMES} onChange={(v) => setSettings({ theme: v })} />
+      </div>
+      <div className="field">
+        <span>{tr('Dil')}</span>
+        <Segmented label={tr('Dil')} value={lang} options={LANGS} onChange={(v) => v !== lang && setLanguage(v)} />
+      </div>
+      {!isWeb && <Check label={tr('Yeni sürüm çıkınca haber ver')} checked={updates} onChange={(v) => setSettings({ updates: v })} />}
+    </Popover>
   );
 }
 
@@ -160,8 +186,8 @@ function CollectionRow({ id, name, count, current, go, rename }: { id: string; n
       onDoubleClick={rename}
       onContextMenu={(e) =>
         openMenu(e, [
-          { label: 'Yeniden adlandır', run: rename },
-          { label: 'Koleksiyonu sil (dosyalar kalır)', run: () => removeCollection(id), danger: true },
+          { label: tr('Yeniden adlandır'), run: rename },
+          { label: tr('Koleksiyonu sil (dosyalar kalır)'), run: () => removeCollection(id), danger: true },
         ])
       }
     >
@@ -174,9 +200,9 @@ function TagRow({ tag, count, current, go, rename }: { tag: string; count: numbe
   const drop = useDrop((files) => {
     const own = useStore.getState().tags;
     // Sürükleyip bırakmak yalnızca ekler; hepsinde zaten varsa dokunulmaz.
-    if (files.every((f) => own[f.path.toLowerCase()]?.includes(tag))) return toast(`Zaten “${tag}” etiketli`);
+    if (files.every((f) => own[f.path.toLowerCase()]?.includes(tag))) return toast(tr('Zaten “{ad}” etiketli', { ad: tag }));
     tagFiles(files, tag);
-    toast(`“${tag}” etiketi eklendi`);
+    toast(tr('“{ad}” etiketi eklendi', { ad: tag }));
   });
   return (
     <button
@@ -187,8 +213,8 @@ function TagRow({ tag, count, current, go, rename }: { tag: string; count: numbe
       onDoubleClick={rename}
       onContextMenu={(e) =>
         openMenu(e, [
-          { label: 'Yeniden adlandır', run: rename },
-          { label: 'Etiketi her modelden kaldır', run: () => renameTag(tag), danger: true },
+          { label: tr('Yeniden adlandır'), run: rename },
+          { label: tr('Etiketi her modelden kaldır'), run: () => renameTag(tag), danger: true },
         ])
       }
     >
@@ -244,7 +270,7 @@ function FolderTree({ root, source, go }: { root: string; source: Source; go: (s
           type="button"
           className={`twist ${open.has(n.dir) ? 'open' : ''}`}
           style={{ visibility: n.children.length ? 'visible' : 'hidden' }}
-          aria-label={`${n.name} alt klasörleri`}
+          aria-label={tr('{ad} alt klasörleri', { ad: n.name })}
           onClick={() => {
             const next = new Set(open);
             if (!next.delete(n.dir)) next.add(n.dir);
@@ -260,9 +286,9 @@ function FolderTree({ root, source, go }: { root: string; source: Source; go: (s
           onClick={() => go({ kind: 'folder', root, dir: n.dir })}
           onContextMenu={(e) =>
             openMenu(e, [
-              ...(isWeb ? [] : [{ label: 'Windows’ta göster', run: () => window.api.reveal(n.dir ? join(root, n.dir) : root) }]),
-              { label: 'Yeniden tara', run: () => rescan(root) },
-              ...(n.dir ? [] : [{ label: 'Kütüphaneden çıkar', run: () => removeFolder(root), danger: true }]),
+              ...(isWeb ? [] : [{ label: tr('Windows’ta göster'), run: () => window.api.reveal(n.dir ? join(root, n.dir) : root) }]),
+              { label: tr('Yeniden tara'), run: () => rescan(root) },
+              ...(n.dir ? [] : [{ label: tr('Kütüphaneden çıkar'), run: () => removeFolder(root), danger: true }]),
             ])
           }
         >

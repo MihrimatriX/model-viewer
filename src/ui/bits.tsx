@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import type { LucideIcon } from 'lucide-react';
+import { tr } from '../i18n.ts';
 import { fill } from '../format.ts';
 import { isWeb } from '../platform.ts';
 
@@ -103,8 +104,8 @@ export interface MenuItem {
 /** Dosyanın diskteki yeriyle ilgili satırlar; tarayıcı bu bilgiyi vermez. */
 export const placeItems = (path: string): MenuItem[] =>
   isWeb ? [] : [
-    { label: 'Klasörde göster', run: () => window.api.reveal(path) },
-    { label: 'Dosya yolunu kopyala', run: () => window.api.copyText(path) },
+    { label: tr('Klasörde göster'), run: () => window.api.reveal(path) },
+    { label: tr('Dosya yolunu kopyala'), run: () => window.api.copyText(path) },
   ];
 
 const useMenu = create<{ at: { x: number; y: number } | null; items: MenuItem[] }>(() => ({ at: null, items: [] }));

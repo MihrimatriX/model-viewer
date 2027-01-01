@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tr } from '../i18n.ts';
 import type { LoadedModel } from './load.ts';
 import { isHelper, isMesh, texturesOf } from './materials.ts';
 
@@ -121,10 +122,10 @@ export interface Check {
 export function runChecks(model: LoadedModel, s: Stats): Check[] {
   const out: Check[] = [];
   const { missing, unreadable } = model.textures;
-  if (missing.size) out.push({ level: 'warn', title: `${missing.size} texture bulunamadı`, detail: [...missing] });
-  if (unreadable.size) out.push({ level: 'warn', title: `${unreadable.size} texture okunamadı`, detail: [...unreadable] });
+  if (missing.size) out.push({ level: 'warn', title: tr('{n} texture bulunamadı', { n: missing.size }), detail: [...missing] });
+  if (unreadable.size) out.push({ level: 'warn', title: tr('{n} texture okunamadı', { n: unreadable.size }), detail: [...unreadable] });
   if (s.meshesWithoutUv && s.meshes) {
-    out.push({ level: 'warn', title: s.meshesWithoutUv === s.meshes ? 'Modelde UV yok' : `${s.meshesWithoutUv} mesh UV içermiyor` });
+    out.push({ level: 'warn', title: s.meshesWithoutUv === s.meshes ? tr('Modelde UV yok') : tr('{n} mesh UV içermiyor', { n: s.meshesWithoutUv }) });
   }
   const npot: string[] = [];
   const auto = new Set<string>();
@@ -132,11 +133,11 @@ export function runChecks(model: LoadedModel, s: Stats): Check[] {
     const img = t.image as { width?: number; height?: number } | null;
     const info = model.textures.info.get(t);
     const pow2 = (n = 0) => (n & (n - 1)) === 0;
-    if (img?.width && (!pow2(img.width) || !pow2(img.height))) npot.push(`${info?.name || t.name || 'Gömülü texture'} (${img.width}×${img.height})`);
+    if (img?.width && (!pow2(img.width) || !pow2(img.height))) npot.push(`${info?.name || t.name || tr('Gömülü texture')} (${img.width}×${img.height})`);
     if (info?.origin === 'auto') auto.add(info.name);
   }
-  if (npot.length) out.push({ level: 'info', title: `${npot.length} texture ikinin kuvveti boyutunda değil`, detail: npot });
-  if (auto.size) out.push({ level: 'info', title: `${auto.size} texture dosya adından eşleştirildi`, detail: [...auto] });
+  if (npot.length) out.push({ level: 'info', title: tr('{n} texture ikinin kuvveti boyutunda değil', { n: npot.length }), detail: npot });
+  if (auto.size) out.push({ level: 'info', title: tr('{n} texture dosya adından eşleştirildi', { n: auto.size }), detail: [...auto] });
   for (const n of model.notes) out.push({ level: 'info', title: n });
   return out;
 }

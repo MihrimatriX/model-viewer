@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tr } from '../i18n.ts';
 import { matchTextures, parseTextureName, type Kind, type Slot } from './textureMatch.ts';
 import type { FbxLink } from './fbxLinks.ts';
 import { assetUrl } from './assets.ts';
@@ -14,13 +15,13 @@ export interface MaterialEntry {
 }
 
 export const SLOTS: { slot: Slot; label: string }[] = [
-  { slot: 'map', label: 'Renk' },
+  { slot: 'map', label: tr('Renk') },
   { slot: 'normalMap', label: 'Normal' },
   { slot: 'roughnessMap', label: 'Roughness' },
   { slot: 'metalnessMap', label: 'Metallic' },
   { slot: 'aoMap', label: 'AO' },
   { slot: 'emissiveMap', label: 'Emissive' },
-  { slot: 'alphaMap', label: 'Opaklık' },
+  { slot: 'alphaMap', label: tr('Opaklık') },
   { slot: 'bumpMap', label: 'Bump' },
 ];
 
@@ -82,10 +83,10 @@ export async function prepareMaterials(root: THREE.Object3D, ctx: TextureContext
     };
     mesh.material = Array.isArray(mesh.material) ? mesh.material.map(convert) : convert(mesh.material);
   }
-  if (noNormals) opts.notes.push(`${noNormals} mesh normal içermiyordu; görüntüleme için hesaplandı.`);
+  if (noNormals) opts.notes.push(tr('{n} mesh normal içermiyordu; görüntüleme için hesaplandı.', { n: noNormals }));
 
   const list = [...entries.values()];
-  list.forEach((e, i) => (e.name ||= `Malzeme ${i + 1}`));
+  list.forEach((e, i) => (e.name ||= tr('Malzeme {no}', { no: i + 1 })));
   for (const e of list) {
     // Tangent taşımayan glTF'te normal haritasının y işareti OpenGL düzeninde de eksidir.
     e.material.userData.normalBase = !ctx.flipY && !e.meshes.some((m) => m.geometry.attributes.tangent) ? -1 : 1;
@@ -136,7 +137,7 @@ function toStandard(src: THREE.Material, opts: PrepareOptions): THREE.Material {
     // Bazı dışa aktarıcılar opaklığı ters yazar; model tümüyle görünmez kalmasın.
     out.opacity = 1;
     out.transparent = false;
-    opts.notes.push(`"${m.name}" malzemesi %0 opaklıkla kaydedilmiş; görünür yapıldı.`);
+    opts.notes.push(tr('“{ad}” malzemesi sıfır opaklıkla kaydedilmiş; görünür yapıldı.', { ad: m.name }));
   }
   if (out.map) out.map.colorSpace = THREE.SRGBColorSpace;
   if (out.emissiveMap) out.emissiveMap.colorSpace = THREE.SRGBColorSpace;
@@ -213,7 +214,7 @@ function existingPaths(m: StdMaterial, ctx: TextureContext) {
   const out: Partial<Record<Slot, string>> = {};
   for (const { slot } of SLOTS) {
     const t = m[slot];
-    if (t) out[slot] = ctx.info.get(t)?.path ?? ctx.info.get(t)?.name ?? t.name ?? 'gömülü';
+    if (t) out[slot] = ctx.info.get(t)?.path ?? ctx.info.get(t)?.name ?? t.name ?? tr('gömülü');
   }
   return out;
 }

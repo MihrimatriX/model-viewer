@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { tr } from '../i18n.ts';
 import { checkerTexture } from './environment.ts';
 import { uvNames } from './stats.ts';
 
@@ -6,13 +7,13 @@ export type ShadeMode = 'textured' | 'solid' | 'wire' | 'uv' | 'normals' | 'face
 export type Channel = 'map' | 'normalMap' | 'roughnessMap' | 'metalnessMap' | 'aoMap' | 'emissiveMap' | 'alphaMap';
 
 export const CHANNELS: { id: Channel; label: string }[] = [
-  { id: 'map', label: 'Renk (ışıksız)' },
+  { id: 'map', label: tr('Renk (ışıksız)') },
   { id: 'normalMap', label: 'Normal' },
   { id: 'roughnessMap', label: 'Roughness' },
   { id: 'metalnessMap', label: 'Metallic' },
   { id: 'aoMap', label: 'Ambient occlusion' },
   { id: 'emissiveMap', label: 'Emissive' },
-  { id: 'alphaMap', label: 'Opaklık' },
+  { id: 'alphaMap', label: tr('Opaklık') },
 ];
 
 const offset = { polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 };

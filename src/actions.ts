@@ -1,7 +1,8 @@
 // Klavye, yüzen çubuk ve komut aramasının ortak kullandığı eylemler.
 import {
-  activate, activeSession, closeTab, openPaths, reload, selectObject, setMeasuring, setSection, setSettings, setUp, step, toast, touch, useStore, viewer,
+  activate, activeSession, closeTab, openPaths, reload, selectObject, setLanguage, setMeasuring, setSection, setSettings, setUp, step, toast, touch, useStore, viewer,
 } from './store.ts';
+import { lang, LANGS, tr } from './i18n.ts';
 import { isWeb } from './platform.ts';
 import { ENV_PRESETS } from './three/environment.ts';
 import { flipUp } from './three/orient.ts';
@@ -9,22 +10,22 @@ import { CHANNELS, type ShadeMode } from './three/shading.ts';
 import type { ViewPreset } from './three/viewer.ts';
 
 export const MODES: { id: ShadeMode; label: string; title: string }[] = [
-  { id: 'textured', label: 'Malzeme', title: 'Malzeme ve texture ile' },
-  { id: 'solid', label: 'Gri', title: 'Tek renk, yalnızca form' },
-  { id: 'wire', label: 'Tel kafes', title: 'Yalnızca kenarlar' },
-  { id: 'uv', label: 'UV deseni', title: 'Kontrol deseniyle UV gerilmesi' },
-  { id: 'normals', label: 'Normal', title: 'Yüzey normalleri' },
-  { id: 'faces', label: 'Yüzey yönü', title: 'Ön yüzler mavi, ters yüzler kırmızı' },
+  { id: 'textured', label: tr('Malzeme'), title: tr('Malzeme ve texture ile') },
+  { id: 'solid', label: tr('Gri'), title: tr('Tek renk, yalnızca form') },
+  { id: 'wire', label: tr('Tel kafes'), title: tr('Yalnızca kenarlar') },
+  { id: 'uv', label: tr('UV deseni'), title: tr('Kontrol deseniyle UV gerilmesi') },
+  { id: 'normals', label: 'Normal', title: tr('Yüzey normalleri') },
+  { id: 'faces', label: tr('Yüzey yönü'), title: tr('Ön yüzler mavi, ters yüzler kırmızı') },
 ];
 
 export const VIEWS: { id: ViewPreset; label: string; key: string }[] = [
-  { id: 'home', label: 'Genel', key: '0' },
-  { id: 'front', label: 'Ön', key: 'Num 1' },
-  { id: 'back', label: 'Arka', key: 'Ctrl Num 1' },
-  { id: 'right', label: 'Sağ', key: 'Num 3' },
-  { id: 'left', label: 'Sol', key: 'Ctrl Num 3' },
-  { id: 'top', label: 'Üst', key: 'Num 7' },
-  { id: 'bottom', label: 'Alt', key: 'Ctrl Num 7' },
+  { id: 'home', label: tr('Genel'), key: '0' },
+  { id: 'front', label: tr('Ön'), key: 'Num 1' },
+  { id: 'back', label: tr('Arka'), key: 'Ctrl Num 1' },
+  { id: 'right', label: tr('Sağ'), key: 'Num 3' },
+  { id: 'left', label: tr('Sol'), key: 'Ctrl Num 3' },
+  { id: 'top', label: tr('Üst'), key: 'Num 7' },
+  { id: 'bottom', label: tr('Alt'), key: 'Ctrl Num 7' },
 ];
 
 const activeTab = () => {
@@ -38,10 +39,10 @@ export async function takeShot(kind: 'save' | 'clear' | 'copy') {
   if (!shot || !tab) return;
   if (kind === 'copy') {
     window.api.copyImage(shot);
-    return toast('Görüntü panoya kopyalandı');
+    return toast(tr('Görüntü panoya kopyalandı'));
   }
   const saved = await window.api.saveImage(shot, `${tab.name.replace(/\.[^.]+$/, '')}.png`);
-  if (saved) toast(`Kaydedildi: ${saved.split('\\').pop()}`);
+  if (saved) toast(tr('Kaydedildi: {ad}', { ad: saved.split('\\').pop()! }));
 }
 
 export function togglePlay() {
@@ -104,40 +105,41 @@ export function commands(): Command[] {
     label, key: k, model: true, on: o[key], run: () => setSettings({ [key]: !o[key] }),
   });
   return [
-    { label: 'Ekrana sığdır', key: 'F', model: true, run: () => viewer?.fit() },
-    { label: 'Ölç: iki nokta arası uzaklık', key: 'M', model: true, on: measuring, run: toggleMeasuring },
-    { label: 'Kesit al', key: 'C', model: true, on: !!section, run: toggleSection },
-    { label: 'Ölçeği ya da birimi değiştir…', model: true, run: editScale },
-    { label: 'Başka bir modelle karşılaştır…', key: 'Shift C', model: true, run: () => openPalette('compare') },
-    { label: 'GLB olarak dışa aktar…', key: 'Ctrl E', model: true, run: () => useStore.setState({ exporting: true }) },
-    ...MODES.map((m, i) => ({ label: `Görünüm: ${m.label}`, key: String(i + 1), model: true, on: o.mode === m.id, run: () => setSettings({ mode: m.id }) })),
-    ...CHANNELS.map((c) => ({ label: `Kanal: ${c.label}`, model: true, on: o.mode === 'channel' && o.channel === c.id, run: () => setSettings({ mode: 'channel', channel: c.id }) })),
-    toggle('Kenarları modelin üstünde göster', 'wire', 'W'),
-    toggle('Izgara', 'grid', 'G'),
-    toggle('Sınır kutusu', 'bounds', 'B'),
-    ...(session?.stats.bones ? [toggle('İskelet', 'skeleton', 'K')] : []),
-    toggle('Zemin gölgesi', 'shadow'),
-    toggle('Zemin yansıması', 'reflect'),
-    toggle('Perspektifsiz görünüm', 'ortho', 'O'),
-    toggle('Kendi kendine dönsün', 'autoRotate', 'R'),
-    toggle('Bilgi paneli', 'panel', 'I'),
-    { label: 'UV açılımı', key: 'U', model: true, on: uvOpen, run: () => useStore.setState({ uvOpen: !uvOpen }) },
-    ...VIEWS.map((v) => ({ label: `Açı: ${v.label}`, key: v.key, model: true, run: () => viewer?.view(v.id) })),
-    ...ENV_PRESETS.map((e) => ({ label: `Işık: ${e.label}`, model: true, on: o.env === e.id, run: () => setSettings({ env: e.id }) })),
-    { label: 'Modeli baş aşağı çevir', model: true, run: () => session && setUp(flipUp(session.model.up)) },
-    { label: 'Ekran görüntüsünü PNG kaydet', model: true, run: () => takeShot('save') },
-    { label: 'Ekran görüntüsünü saydam kaydet', model: true, run: () => takeShot('clear') },
-    { label: 'Ekran görüntüsünü panoya kopyala', model: true, run: () => takeShot('copy') },
-    { label: 'Sonraki model', key: 'Page Down', model: true, run: () => step(1) },
-    { label: 'Önceki model', key: 'Page Up', model: true, run: () => step(-1) },
-    { label: 'Modeli yeniden yükle', model: true, run: () => tab && reload(tab.id) },
-    ...(isWeb ? [] : [{ label: 'Klasörde göster', model: true, run: () => tab && window.api.reveal(tab.path) }]),
-    { label: 'Sekmeyi kapat', key: isWeb ? undefined : 'Ctrl W', // Tarayıcı bu tuşu kendine ayırır.
+    { label: tr('Ekrana sığdır'), key: 'F', model: true, run: () => viewer?.fit() },
+    { label: tr('Ölç: iki nokta arası uzaklık'), key: 'M', model: true, on: measuring, run: toggleMeasuring },
+    { label: tr('Kesit al'), key: 'C', model: true, on: !!section, run: toggleSection },
+    { label: tr('Ölçeği ya da birimi değiştir…'), model: true, run: editScale },
+    { label: tr('Başka bir modelle karşılaştır…'), key: 'Shift C', model: true, run: () => openPalette('compare') },
+    { label: tr('GLB olarak dışa aktar…'), key: 'Ctrl E', model: true, run: () => useStore.setState({ exporting: true }) },
+    ...MODES.map((m, i) => ({ label: tr('Görünüm: {ad}', { ad: m.label }), key: String(i + 1), model: true, on: o.mode === m.id, run: () => setSettings({ mode: m.id }) })),
+    ...CHANNELS.map((c) => ({ label: tr('Kanal: {ad}', { ad: c.label }), model: true, on: o.mode === 'channel' && o.channel === c.id, run: () => setSettings({ mode: 'channel', channel: c.id }) })),
+    toggle(tr('Kenarları modelin üstünde göster'), 'wire', 'W'),
+    toggle(tr('Izgara'), 'grid', 'G'),
+    toggle(tr('Sınır kutusu'), 'bounds', 'B'),
+    ...(session?.stats.bones ? [toggle(tr('İskelet'), 'skeleton', 'K')] : []),
+    toggle(tr('Zemin gölgesi'), 'shadow'),
+    toggle(tr('Zemin yansıması'), 'reflect'),
+    toggle(tr('Perspektifsiz görünüm'), 'ortho', 'O'),
+    toggle(tr('Kendi kendine dönsün'), 'autoRotate', 'R'),
+    toggle(tr('Bilgi paneli'), 'panel', 'I'),
+    { label: tr('UV açılımı'), key: 'U', model: true, on: uvOpen, run: () => useStore.setState({ uvOpen: !uvOpen }) },
+    ...VIEWS.map((v) => ({ label: tr('Açı: {ad}', { ad: v.label }), key: v.key, model: true, run: () => viewer?.view(v.id) })),
+    ...ENV_PRESETS.map((e) => ({ label: tr('Işık: {ad}', { ad: e.label }), model: true, on: o.env === e.id, run: () => setSettings({ env: e.id }) })),
+    { label: tr('Modeli baş aşağı çevir'), model: true, run: () => session && setUp(flipUp(session.model.up)) },
+    { label: tr('Ekran görüntüsünü PNG kaydet'), model: true, run: () => takeShot('save') },
+    { label: tr('Ekran görüntüsünü saydam kaydet'), model: true, run: () => takeShot('clear') },
+    { label: tr('Ekran görüntüsünü panoya kopyala'), model: true, run: () => takeShot('copy') },
+    { label: tr('Sonraki model'), key: 'Page Down', model: true, run: () => step(1) },
+    { label: tr('Önceki model'), key: 'Page Up', model: true, run: () => step(-1) },
+    { label: tr('Modeli yeniden yükle'), model: true, run: () => tab && reload(tab.id) },
+    ...(isWeb ? [] : [{ label: tr('Klasörde göster'), model: true, run: () => tab && window.api.reveal(tab.path) }]),
+    { label: tr('Sekmeyi kapat'), key: isWeb ? undefined : 'Ctrl W', // Tarayıcı bu tuşu kendine ayırır.
       model: true, run: () => tab && closeTab(tab.id) },
-    { label: 'Kütüphane', key: 'Ctrl Home', run: () => activate(null) },
-    { label: 'Dosya aç…', key: 'Ctrl O', run: async () => openPaths(await window.api.pickModels()) },
-    { label: 'Arşiv klasörü ekle…', run: async () => openPaths(await window.api.pickFolders()) },
-    { label: 'Aynı modelin biçimlerini tek kartta topla', on: o.grouped, run: () => setSettings({ grouped: !o.grouped }) },
-    { label: o.theme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç', run: () => setSettings({ theme: o.theme === 'dark' ? 'light' : 'dark' }) },
+    { label: tr('Kütüphane'), key: 'Ctrl Home', run: () => activate(null) },
+    { label: tr('Dosya aç…'), key: 'Ctrl O', run: async () => openPaths(await window.api.pickModels()) },
+    { label: tr('Arşiv klasörü ekle…'), run: async () => openPaths(await window.api.pickFolders()) },
+    { label: tr('Aynı modelin biçimlerini tek kartta topla'), on: o.grouped, run: () => setSettings({ grouped: !o.grouped }) },
+    { label: o.theme === 'dark' ? tr('Açık temaya geç') : tr('Koyu temaya geç'), run: () => setSettings({ theme: o.theme === 'dark' ? 'light' : 'dark' }) },
+    ...LANGS.filter((l) => l.id !== lang).map((l) => ({ label: `Dil / Language: ${l.label}`, run: () => setLanguage(l.id) })),
   ];
 }

@@ -1,3 +1,4 @@
+// İki dildeki sayfa da bunu kullanır; metinler HTML'de, sayı biçimi sayfanın dilinden.
 // Girişteki perde: solda malzeme, sağda seçilen görünüm.
 const sahne = document.getElementById('sahne');
 const perde = document.getElementById('perde');
@@ -11,11 +12,11 @@ async function sec(dugme) {
     d.tabIndex = d === dugme ? 0 : -1;
   }
   const yeni = new Image();
-  yeni.src = `img/koltuk-${dugme.dataset.mod}.webp`;
+  yeni.src = resim.src.replace(/koltuk-\w+/, `koltuk-${dugme.dataset.mod}`);
   await yeni.decode().catch(() => {}); // İnmeden değiştirince sahne bir an boş kalır.
   if (dugme.getAttribute('aria-checked') !== 'true') return;
   resim.src = yeni.src;
-  resim.alt = `Aynı koltuğun ${dugme.textContent.toLocaleLowerCase('tr')} görünümü`;
+  resim.alt = dugme.dataset.alt;
 }
 dugmeler.forEach((d, i) => {
   d.tabIndex = i ? -1 : 0;
@@ -36,7 +37,7 @@ const EN_KUCUK = 1.5;
 const KISI = 1.75;
 const boy = document.getElementById('boy');
 const surgu = document.getElementById('boy-surgu');
-const sayi = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
+const sayi = new Intl.NumberFormat(document.documentElement.lang, { maximumFractionDigits: 2 });
 let simdi = DOSYADA;
 
 function goster(metre, kaynak) {

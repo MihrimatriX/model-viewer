@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Viewer: browse, measure and convert 3D files</title>
+<meta name="description" content="Opens {{sayi}} formats, including FBX, OBJ, glTF, STEP and BLEND. Browse your archive, measure, section, fix the scale and save as GLB. On Windows or in the browser.">
+<link rel="canonical" href="https://mihrimatrix.github.io/model-viewer/en/">
+<link rel="alternate" hreflang="tr" href="https://mihrimatrix.github.io/model-viewer/">
+<link rel="alternate" hreflang="en" href="https://mihrimatrix.github.io/model-viewer/en/">
+<link rel="alternate" hreflang="x-default" href="https://mihrimatrix.github.io/model-viewer/en/">
+<link rel="icon" href="../img/simge.png">
+<meta name="theme-color" content="#e9eaec">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Model Viewer">
+<meta property="og:description" content="Open, browse and measure your 3D archive. On Windows or in the browser; your files stay on your device.">
+<meta property="og:image" content="https://mihrimatrix.github.io/model-viewer/img/en/og.png">
+<meta property="og:url" content="https://mihrimatrix.github.io/model-viewer/en/">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="tr_TR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="../font/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../stil.css">
+<script src="../betik.js" defer></script>
+</head>
+<body>
+
+<header class="ust">
+  <a class="marka" href="#bas"><img src="../img/simge.png" width="28" height="28" alt="">Model Viewer</a>
+  <nav>
+    <a href="#bicimler">Formats</a>
+    <a href="https://github.com/MihrimatriX/model-viewer">GitHub</a>
+    <a href="../" hreflang="tr" lang="tr">Türkçe</a>
+  </nav>
+</header>
+
+<main id="bas">
+
+<section class="giris">
+  <div class="giris-yazi">
+    <h1>Open, browse, measure 3D files.</h1>
+    <p>FBX, OBJ, glTF, STEP, BLEND and more: {{sayi}} formats in all. Fix a model’s scale, cut it open to look inside, save it as a single GLB. Your files never leave your device.</p>
+    <div class="dugmeler">
+      {{indir}}
+      <a class="dugme {{acSinif}}" href="../uygulama/?dil=en">Open in the browser</a>
+    </div>
+    <p class="ornek">No model at hand? <a href="../uygulama/?ornek&amp;dil=en">Try it with this chair</a></p>
+  </div>
+
+  <div class="sahne" id="sahne" data-mod="tel">
+    <div class="katmanlar">
+      <img class="alt" src="../img/koltuk-malzeme.webp" width="1120" height="1166" alt="An orange velvet chair with its materials">
+      <img class="ust-katman" id="mod-resim" src="../img/koltuk-tel.webp" width="1120" height="1166" alt="The same chair as a wireframe">
+      <span class="cizgi" aria-hidden="true"><i></i></span>
+      <input id="perde" type="range" min="0" max="100" value="54" step="0.5" aria-label="Divider between the two views">
+    </div>
+    <div class="kunye"><b>39.9K</b> triangles <b>82.66 × 68.62 × 57.03</b> cm</div>
+    <div class="modlar" role="radiogroup" aria-label="View on the right of the divider">
+      <button type="button" role="radio" aria-checked="true" data-mod="tel" data-alt="The same chair as a wireframe">Wireframe</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="uv" data-alt="The same chair with a UV checker pattern">UV checker</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="normal" data-alt="The same chair showing its surface normals">Normals</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="gri" data-alt="The same chair in plain gray">Solid</button>
+    </div>
+  </div>
+</section>
+
+<section class="olcek" aria-labelledby="olcek-baslik">
+  <div class="olcek-yazi">
+    <h2 id="olcek-baslik">A lamp post that thinks it is 25 meters tall</h2>
+    <p>That is what this stock model’s file says: <b>25.66 m</b>. The person next to it is 1.75 m. In Model Viewer you type the real length over the wrong one and the model shrinks in proportion. The GLB you save has that size too.</p>
+    <div class="alan">
+      <label for="boy">Y</label>
+      <input id="boy" type="text" inputmode="decimal" value="25.66" autocomplete="off" aria-describedby="boy-not">
+      <span>m</span>
+    </div>
+    <input id="boy-surgu" type="range" min="0" max="100" value="100" step="0.2" aria-label="Height of the lamp post">
+    <p class="not" id="boy-not"><button type="button" id="gercek">Type 2.6</button> in the box, or drag the slider.</p>
+  </div>
+  <div class="cizim" id="cizim" role="img" aria-label="The height of the lamp post compared with a person 1.75 meters tall">
+    <div class="olcu-y"><span id="olcu-y">25.66 m</span></div>
+    <img src="../img/fener.webp" width="665" height="1100" alt="">
+    <div class="kisi" id="kisi">
+      <svg viewBox="0 0 44 175" aria-hidden="true"><circle cx="22" cy="12" r="11.5"/><path d="M12 27h20a9 9 0 0 1 9 9v48a4.5 4.5 0 0 1-9 0V44h-1.5v125a5.5 5.5 0 0 1-11 .0V100h-1v69a5.5 5.5 0 0 1-6 5.5 5.5 5.5 0 0 1-5-5.5V44H12v40a4.5 4.5 0 0 1-9 0V36a9 9 0 0 1 9-9Z"/></svg>
+      <span>1.75 m</span>
+    </div>
+  </div>
+</section>
+
+<section class="kitaplik" aria-labelledby="kitaplik-baslik">
+  <div class="yan">
+    <h2 id="kitaplik-baslik">Point it at a folder and it lists the rest</h2>
+    <div>
+      <p>It scans the subfolders and draws a thumbnail for every model. The FBX, OBJ and GLB of one model share a single card. Rest the pointer on a card and the model turns; <kbd>Space</kbd> previews it without opening a tab.</p>
+      <p>Tags and collections are kept in the app. Your files are not moved or renamed.</p>
+    </div>
+  </div>
+  <img class="ekran" src="../img/en/kitaplik.webp" width="1920" height="1140" loading="lazy" alt="The library: folders, collections and tags on the left, model thumbnails on the right">
+</section>
+
+<section class="araclar" aria-label="Inspection tools">
+  <figure class="a1">
+    <img src="../img/en/olcu.webp" width="1920" height="1140" loading="lazy" alt="Two points on the seat of the chair, measured 74.7 cm apart">
+    <figcaption><b>Measure.</b> Pick two points and the cursor snaps to vertices. If you know the real length, type it in and the whole model scales to match.</figcaption>
+  </figure>
+  <figure class="a2">
+    <img src="../img/en/kesit-araba.webp" width="1920" height="1140" loading="lazy" alt="A toy car cut in half along the X axis">
+    <figcaption><b>Section.</b> Slide along X, Y or Z and look inside.</figcaption>
+  </figure>
+  <figure class="a3">
+    <img src="../img/en/uv.webp" width="1920" height="1140" loading="lazy" alt="The UV layout of an antique camera next to the model">
+    <figcaption><b>Check the UVs.</b> The layout sits next to the model, with coverage and overlap percentages.</figcaption>
+  </figure>
+  <figure class="a4">
+    <img src="../img/en/karsi-tel.webp" width="1920" height="1140" loading="lazy" alt="A chair and a corset bust side by side with their edges shown">
+    <figcaption><b>Compare.</b> Two models turn together, seen from the same angle. At the same size or at their own.</figcaption>
+  </figure>
+</section>
+
+<section class="glb" aria-labelledby="glb-baslik">
+  <img src="../img/kamera.webp" width="{{kameraW}}" height="1100" loading="lazy" alt="An antique camera on a wooden tripod">
+  <div>
+    <h2 id="glb-baslik">One GLB, textures included</h2>
+    <p>You get what you see on screen: parts, materials, textures and animations. You can lower the texture size and the triangle count if you want to. For this camera, both stayed the same:</p>
+    <dl class="cubuklar">
+      <div style="--k:1"><dt>The file you have</dt><dd>17 MB</dd></div>
+      <div style="--k:.34"><dt>Opens everywhere</dt><dd>5.8 MB</dd></div>
+      <div style="--k:.22"><dt>Smallest file</dt><dd>3.7 MB</dd></div>
+    </dl>
+    <p class="not"><b>Opens everywhere</b> writes standard glTF. <b>Smallest file</b> uses meshopt and WebP, which older programs may not open.</p>
+  </div>
+</section>
+
+<section class="bicimler" id="bicimler" aria-labelledby="bicim-baslik">
+  <h2 id="bicim-baslik">{{sayi}} formats, no converting first</h2>
+  {{bicimler}}
+  <p class="not">max, ma, mb, c4d and skp cannot be read without their own software. .blend files from recent Blender versions may not open.</p>
+</section>
+
+<section class="nerede" aria-labelledby="nerede-baslik">
+  <h2 id="nerede-baslik">Install it or open it in a tab</h2>
+  <div class="tablo">
+    <table>
+      <thead><tr><td></td><th scope="col">Windows</th><th scope="col">Browser</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Setup</th><td>One file, no administrator rights</td><td>None</td></tr>
+        <tr><th scope="row">Your files</th><td>Read from disk, never uploaded</td><td>Stay on your device, never uploaded</td></tr>
+        <tr><th scope="row">Added folders</th><td>Remembered</td><td>Remembered by Chrome and Edge on a computer</td></tr>
+        <tr><th scope="row">Double-click to open</th><td>Listed under Open with</td><td>Drag and drop instead</td></tr>
+        <tr><th scope="row">New versions</th><td>It tells you. To do that it asks GitHub when it starts, which you can turn off</td><td>Always the latest</td></tr>
+        <tr><th scope="row">Language</th><td>English and Turkish</td><td>English and Turkish</td></tr>
+        <tr><th scope="row">Phone</th><td>No</td><td>Works, but heavy models may run out of memory</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="dugmeler">
+    {{indir}}
+    <a class="dugme {{acSinif}}" href="../uygulama/?dil=en">Open in the browser</a>
+  </div>
+  {{indirNot}}
+</section>
+
+</main>
+
+<footer>
+  <p>The source code is <a href="https://github.com/MihrimatriX/model-viewer">on GitHub</a> under the MIT license. Libraries used: <a href="../uygulama/lisanslar.txt">licenses</a>.</p>
+  <p>The models on this page come from <a href="https://github.com/KhronosGroup/glTF-Sample-Assets">Khronos glTF Sample Assets</a>, CC0. This page sets no cookies and loads nothing from other sites.</p>
+</footer>
+
+</body>
+</html>
