@@ -49,7 +49,8 @@ Bilinen sınırlar:
 - Yeni Blender sürümlerinin `.blend` dosyaları açılmayabilir; GLB ya da FBX olarak dışa aktarmak gerekir.
 - max, ma, mb, c4d, skp gibi kapalı biçimler kendi programları olmadan okunamaz.
 - Bazı eski biçimlerde yukarı eksen dosyada yazmaz. Model yan duruyorsa **Bilgi → Yukarı eksen** ile düzelir.
-- 200 MB'tan büyük dosyaların küçük resmi üretilmez, ama açılırlar.
+- 400 MB'tan büyük dosyaların küçük resmi üretilmez, ama açılırlar.
+- Çok sayıda ağır model açıkken uzun süre bakılmayan sekmeler bellekten boşaltılır; sekmeye dönünce aynı bakış açısıyla yeniden yüklenir.
 
 ## Geliştirme
 
@@ -64,6 +65,8 @@ npm run dist     # release/ içine kurulum dosyası üretir
 | --- | --- |
 | `electron/` | Pencere, dosya erişimi, klasör tarama, küçük resim kuyruğu |
 | `src/three/` | Okuyucular, malzeme ve texture eşleştirme, görünüm modları, UV |
+| `src/three/parse.worker.ts` | FBX, OBJ, STL ve PLY'yi arayüzü dondurmadan ayrı iş parçacığında çözer |
+| `scripts/fbx-internals.mjs` | three.js'in FBX okuyucusunu hızlandırma için derlemede dışa açar; three.js güncellenince `npm test` çalıştır |
 | `src/ui/` | Arayüz |
 | `public/workers/` | assimp, OpenCascade ve web-ifc ile dönüştürme |
 | `shared/formats.json` | Desteklenen biçimler; yeni biçim buraya eklenir |

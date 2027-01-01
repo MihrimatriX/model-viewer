@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { pick } from './blocks.ts';
 import { ENV_LIGHT, Environments, gradientTexture, type EnvPreset } from './environment.ts';
-import { loadModel, type LoadedModel, type Phase } from './load.ts';
+import { loadModel, type LoadedModel, type LoadOptions } from './load.ts';
 import { isHelper, isMesh, listOf, meshesOf, texturesOf, type MaterialEntry } from './materials.ts';
 import { Shading, type Channel, type ShadeMode } from './shading.ts';
-import { computeStats, runChecks, type Check, type Stats } from './stats.ts';
+import { computeStats, geometryBytes, runChecks, type Check, type Stats } from './stats.ts';
 import { UvView } from './uvView.ts';
 
 export type Backdrop = 'auto' | 'dark' | 'mid' | 'light';
@@ -52,6 +53,12 @@ export class Session {
   orthoZoom = 1;
   orthoHeight = 1;
   framed = false;
+  /** Köşe verisi ekran kartına gönderildi, gölgelendiriciler derlendi. */
+  warm = false;
+  /** Kullanıcı görünümü ya da malzemeyi değiştirdi: bellek için kendiliğinden boşaltılmaz. */
+  edited = false;
+  /** Yaklaşık bellek (RAM + ekran kartı). */
+  readonly bytes: number;
 
   clip = -1;
   action: THREE.AnimationAction | null = null;
@@ -79,6 +86,7 @@ export class Session {
     this.measure();
     this.stats = computeStats(model, this.box);
     this.checks = runChecks(model, this.stats);
+    this.bytes = geometryBytes(model.content) * 2 + this.stats.textureBytes;
   }
 
   refreshReport() {
@@ -106,6 +114,14 @@ export class Session {
     this.model.root.rotation.x = z ? -Math.PI / 2 : 0;
     this.measure();
     this.stats.size.copy(this.box.getSize(new THREE.Vector3()));
+  }
+
+  /** İlk hareketli animasyonu başlatır. Dosyadaki kayıt hareketsizse yalnızca duruşu uygulanır, boşuna kare çizilmez. */
+  start() {
+    const { clips } = this.model;
+    if (!clips.length) return;
+    const i = clips.findIndex(moves);
+    this.playClip(Math.max(0, i), i >= 0);
   }
 
   playClip(index: number, play = true) {
@@ -171,12 +187,30 @@ export class Session {
       const m = o.userData.originalMaterial ?? (o as THREE.Mesh).material;
       if (m) listOf(m).forEach((x) => x.dispose?.());
     });
+    // Kapanan modele arayüzde kalmış bir başvuru, yüzlerce MB'lık köşe verisini tutmasın.
+    // Yalnızca modelin kendisi: zemin ve ışık sekmeler arasında ortaktır.
+    this.model.root.traverse((o) => {
+      const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+      if (g) Object.assign(g, { attributes: {}, morphAttributes: {}, index: null, userData: {} });
+    });
     for (const t of textures) {
       t.dispose();
       (t.image as ImageBitmap | null)?.close?.();
     }
     this.model.textures.dispose();
   }
+}
+
+/** Animasyonda değeri zamanla değişen en az bir kanal var mı? */
+function moves(clip: THREE.AnimationClip): boolean {
+  return clip.tracks.some(({ times, values }) => {
+    const n = values.length / times.length;
+    for (let i = n; i < values.length; i++) {
+      const first = values[i % n] as number;
+      if (Math.abs((values[i] as number) - first) > 1e-5 * (1 + Math.abs(first))) return true;
+    }
+    return false;
+  });
 }
 
 export interface Rect {
@@ -199,6 +233,8 @@ export function createRenderer(canvas: HTMLCanvasElement): THREE.WebGLRenderer {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
+  // Açıkken three.js her gölgelendiricinin derlenmesini arayüzü durdurarak bekler.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   return renderer;
 }
 
@@ -265,6 +301,13 @@ export class Viewer {
   private uvRect: Rect | null = null;
   private dirty = true;
   private last = 0;
+  private running = false;
+  /** Sönümleme bittikten sonra döngü birkaç kare daha sürer. */
+  private settle = 0;
+  private preparing: Session | null = null;
+  private readonly plain = new THREE.MeshBasicMaterial();
+  private readonly warmMaterials: THREE.Material[] = [];
+  private lastHit: { x: number; y: number; hit: THREE.Intersection | null } | null = null;
   private tween: { from: THREE.Vector3; to: THREE.Vector3; fromT: THREE.Vector3; toT: THREE.Vector3; fromH: number; toH: number; t: number } | null = null;
   private highlight = new THREE.MeshBasicMaterial({ color: 0xff9d2e, transparent: true, opacity: 0.22, depthWrite: false, toneMapped: false });
   readonly events: ViewerEvents = {};
@@ -282,17 +325,17 @@ export class Viewer {
     this.controls.zoomToCursor = true;
     this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     this.controls.addEventListener('start', () => (this.tween = null));
+    this.controls.addEventListener('change', () => this.invalidate());
     canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
       this.events.contextLost?.();
     });
     canvas.addEventListener('webglcontextrestored', () => this.invalidate());
     this.bindPicking(surface);
-    requestAnimationFrame(this.frame);
   }
 
-  load(path: string, onPhase: (p: Phase) => void): Promise<LoadedModel> {
-    return loadModel(path, this.renderer, onPhase);
+  load(path: string, options: LoadOptions): Promise<LoadedModel> {
+    return loadModel(path, this.renderer, options);
   }
 
   get active() {
@@ -305,17 +348,30 @@ export class Viewer {
 
   invalidate = () => {
     this.dirty = true;
+    this.settle = 3;
+    this.lastHit = null;
+    this.wake();
   };
+
+  /** Çizim döngüsü yalnızca değişiklik varken döner; duran modelde işlemci ve ekran kartı boşta kalır. */
+  private wake() {
+    if (this.running) return;
+    this.running = true;
+    this.last = performance.now();
+    requestAnimationFrame(this.frame);
+  }
 
   /** Model hareket etti ya da görünürlüğü değişti: gölge de yenilensin. */
   invalidateScene = () => {
     this.renderer.shadowMap.needsUpdate = true;
-    this.dirty = true;
+    this.invalidate();
   };
 
-  setActive(session: Session | null) {
+  /** Modeli ekrana alır. İlk kez gösteriliyorsa, arayüzü dondurmadan ekran kartına yüklenene kadar bekler. */
+  async setActive(session: Session | null): Promise<void> {
     if (this.session) this.saveCamera(this.session);
     this.session = session;
+    this.preparing = null;
     this.tween = null;
     if (session) {
       session.model.textures.onChange = () => {
@@ -330,8 +386,128 @@ export class Viewer {
         session.framed = true;
       }
       this.refresh();
+      if (!session.warm) await this.prepare(session);
     }
     this.invalidateScene();
+  }
+
+  /**
+   * Her modelin ihtiyaç duyduğu ortam haritasını ve ortak gölgelendiricileri, uygulama boştayken hazırlar.
+   * Malzemeler elde tutulur: three.js, kullanan kalmayınca programı siler.
+   */
+  async warmUp() {
+    await idle();
+    if (this.session) return;
+    const scene = new THREE.Scene();
+    scene.environment = this.lighting.environments.get(this.settings.env);
+    scene.background = this.background();
+    const light = this.lighting.key.clone();
+    light.shadow.mapSize.set(16, 16);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.lighting.ground.material);
+    ground.receiveShadow = true;
+    scene.add(light, light.target, ground, makeGrid(1));
+    const color = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    color.colorSpace = THREE.SRGBColorSpace;
+    color.needsUpdate = true;
+    const normal = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
+    normal.needsUpdate = true;
+    const box = new THREE.BoxGeometry();
+    for (const maps of [{}, { map: color }, { map: color, normalMap: normal }]) {
+      this.warmMaterials.push(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, ...maps }));
+    }
+    for (const m of [...this.warmMaterials, this.plain]) {
+      const mesh = new THREE.Mesh(box, m);
+      mesh.castShadow = mesh.receiveShadow = true;
+      scene.add(mesh);
+    }
+    const camera = new THREE.PerspectiveCamera();
+    camera.position.z = 5;
+    await this.renderer.compileAsync(scene, camera);
+    await idle();
+    if (this.session) return;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(scene, camera); // Gölge ve arka plan programları yalnızca gerçek çizimde derlenir.
+  }
+
+  private async prepare(s: Session) {
+    this.preparing = s;
+    const current = () => this.preparing === s && this.session === s;
+    try {
+      const compiled = this.renderer.compileAsync(s.scene, this.camera);
+      await this.upload(s, compiled, current);
+      if (current()) s.warm = true;
+    } catch (e) {
+      console.warn(e); // Ön hazırlık başarısızsa ilk kare işi kendisi yapar.
+    } finally {
+      if (this.preparing === s) this.preparing = null;
+    }
+  }
+
+  /** Köşe verisi ve texture'ları parça parça gönderir: tek karede yüzlerce MB kopyalanıp takılma olmaz. */
+  private async upload(s: Session, compiled: Promise<unknown>, current: () => boolean) {
+    const r = this.renderer;
+    const target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+    const camera = new THREE.OrthographicCamera();
+    const layer = 30;
+    camera.layers.set(layer);
+    let started = performance.now();
+    const breathe = async (force = false) => {
+      if (!force && performance.now() - started < 6) return;
+      await nextFrame();
+      started = performance.now();
+    };
+    const send = (batch: THREE.Object3D[]) => {
+      const saved = batch.map((o) => o.frustumCulled);
+      const { background } = s.scene;
+      const shadow = r.shadowMap.needsUpdate;
+      const previous = r.getRenderTarget();
+      batch.forEach((o) => {
+        o.layers.enable(layer);
+        o.frustumCulled = false;
+      });
+      s.scene.background = null;
+      s.scene.overrideMaterial = this.plain;
+      r.shadowMap.needsUpdate = false;
+      r.setRenderTarget(target);
+      r.render(s.scene, camera);
+      r.setRenderTarget(previous);
+      r.shadowMap.needsUpdate = shadow;
+      s.scene.overrideMaterial = null;
+      s.scene.background = background;
+      batch.forEach((o, i) => {
+        o.layers.disable(layer);
+        o.frustumCulled = saved[i];
+      });
+    };
+    try {
+      for (const t of new Set(s.model.materials.flatMap((m) => texturesOf(m.material)))) {
+        if (!t.isRenderTargetTexture && t.image) r.initTexture(t);
+        await breathe();
+        if (!current()) return;
+      }
+      // Derleme sürerken çizim istemek arayüzü bekletir; önce programlar bitsin.
+      await compiled;
+      if (!current()) return;
+      let batch: THREE.Object3D[] = [];
+      let size = 0;
+      const all: THREE.Object3D[] = [];
+      s.model.content.traverse((o) => {
+        if ((o as THREE.Mesh).geometry) all.push(o);
+      });
+      for (const o of all) {
+        batch.push(o);
+        size += geometryBytes(o, false);
+        if (size < 24e6) continue;
+        send(batch);
+        batch = [];
+        size = 0;
+        await breathe(true);
+        if (!current()) return;
+      }
+      if (batch.length) send(batch);
+    } finally {
+      target.dispose();
+    }
   }
 
   setSettings(next: ViewSettings) {
@@ -462,7 +638,10 @@ export class Viewer {
     const ray = new THREE.Raycaster();
     const hit = (e: MouseEvent) => {
       const s = this.session;
-      if (!s) return null;
+      if (!s || this.preparing) return null;
+      // Çift tıklama aynı noktayı üç kez sorar; kamera kıpırdamadıysa yanıt aynıdır.
+      const known = this.lastHit;
+      if (known && known.x === e.clientX && known.y === e.clientY) return known.hit;
       const r = surface.getBoundingClientRect();
       const p = new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       ray.setFromCamera(p, this.camera);
@@ -470,7 +649,9 @@ export class Viewer {
         for (let o: THREE.Object3D | null = m; o; o = o.parent) if (!o.visible) return false;
         return true;
       });
-      return ray.intersectObjects(targets, false)[0] ?? null;
+      const found = pick(targets, ray);
+      this.lastHit = { x: e.clientX, y: e.clientY, hit: found };
+      return found;
     };
     surface.addEventListener('pointerdown', (e) => {
       if (e.button === 0) down = { x: e.clientX, y: e.clientY };
@@ -588,6 +769,7 @@ export class Viewer {
       toH: height ?? h,
       t: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.999 : 0,
     };
+    this.wake();
   }
 
   private stepTween(dt: number) {
@@ -628,11 +810,13 @@ export class Viewer {
   }
 
   private frame = (now: number) => {
-    requestAnimationFrame(this.frame);
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const dt = Math.min(0.1, Math.max(0, now - this.last) / 1000);
     this.last = now;
     const s = this.session;
-    if (!s) return;
+    if (!s || this.preparing) {
+      this.running = false; // setActive bitince yeniden başlatır.
+      return;
+    }
     if (s.playing && s.action) {
       s.mixer.update(dt * s.speed);
       if (!s.loop && s.action.paused) s.playing = false;
@@ -640,8 +824,11 @@ export class Viewer {
       this.invalidateScene();
     }
     this.stepTween(dt);
-    if (this.controls.update(dt)) this.dirty = true;
+    this.settle--;
+    if (this.controls.update(dt)) this.settle = 3; // Değişiklik olayı 'dirty' işaretini koyar.
     if (this.dirty) this.draw();
+    if (s.playing || this.tween || this.controls.autoRotate || this.settle > 0) requestAnimationFrame(this.frame);
+    else this.running = false;
   };
 
   private viewport(r: Rect) {
@@ -655,7 +842,7 @@ export class Viewer {
     this.dirty = false;
     const r = this.renderer;
     const s = this.session;
-    if (!s || this.sceneRect.width < 2) return;
+    if (!s || this.preparing || this.sceneRect.width < 2) return;
     r.setScissorTest(true);
     this.viewport(this.sceneRect);
     this.renderScene(s);
@@ -737,11 +924,25 @@ export class Viewer {
 
   disposeSession(s: Session) {
     if (this.session === s) this.session = null;
+    if (this.preparing === s) this.preparing = null;
+    this.lastHit = null;
     this.uv.clear();
     s.dispose();
     this.renderer.renderLists.dispose();
   }
 }
+
+const idle = () => new Promise<void>((ok) => requestIdleCallback(() => ok(), { timeout: 1500 }));
+
+/** Bir sonraki kare; pencere simge durumundaysa kare gelmeyeceği için kısa bir zamanlayıcı da yeter. */
+const nextFrame = () =>
+  new Promise<void>((ok) => {
+    const timer = setTimeout(ok, 60);
+    requestAnimationFrame(() => {
+      clearTimeout(timer);
+      setTimeout(ok);
+    });
+  });
 
 /** Mesh'in iskelet ve morph durumunu paylaşan, üstüne çizilen kopya. */
 function overlayClone(mesh: THREE.Mesh, material: THREE.Material): THREE.Mesh {

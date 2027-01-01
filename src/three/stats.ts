@@ -32,6 +32,21 @@ export function trianglesOf(mesh: THREE.Mesh): number {
   return Math.floor(n) * ((mesh as THREE.InstancedMesh).isInstancedMesh ? (mesh as THREE.InstancedMesh).count : 1);
 }
 
+/** Geometrinin bellekte tuttuğu bayt. Paylaşılan geometri ağaçta bir kez sayılır. */
+export function geometryBytes(root: THREE.Object3D, deep = true): number {
+  const seen = new Set<THREE.BufferGeometry>();
+  let n = 0;
+  const add = (o: THREE.Object3D) => {
+    const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+    if (!g || seen.has(g)) return;
+    seen.add(g);
+    for (const a of [...Object.values(g.attributes), ...(g.morphAttributes.position ?? []), g.index]) n += a?.array?.byteLength ?? 0;
+  };
+  if (deep) root.traverse(add);
+  else add(root);
+  return n;
+}
+
 export function uvNames(g: THREE.BufferGeometry): string[] {
   return ['uv', 'uv1', 'uv2', 'uv3'].filter((n) => g.attributes[n]);
 }

@@ -56,7 +56,7 @@ export function Workspace({ hidden }: { hidden: boolean }) {
   );
 }
 
-const PHASES = { read: 'Dosya okunuyor', parse: 'Model çözümleniyor', textures: 'Texture’lar yükleniyor' };
+const PHASES = { read: 'Dosya okunuyor', parse: 'Model çözümleniyor', textures: 'Texture’lar yükleniyor', gpu: 'Görüntü hazırlanıyor' };
 
 function Overlays() {
   const tab = useStore((s) => s.tabs.find((t) => t.id === s.active));
@@ -68,13 +68,14 @@ function Overlays() {
   }, [tab?.id, tab?.playlist]);
 
   if (!tab) return null;
-  const s = session?.stats;
-  const dims = s && dimensions(s.size, session.model.unit);
+  const ready = session && tab.status === 'ready';
+  const s = ready ? session.stats : undefined;
+  const dims = s && dimensions(s.size, session!.model.unit);
   const index = tab.playlist?.findIndex((p) => p.toLowerCase() === tab.path.toLowerCase()) ?? -1;
 
   return (
     <>
-      {!session && tab.status !== 'error' && (
+      {!ready && tab.status !== 'error' && (
         <div className="status" role="status">
           <div className="spinner" />
           <strong>{tab.name}</strong>
@@ -99,7 +100,7 @@ function Overlays() {
           <span><b>{dims.values.join(' × ')}</b> {dims.unit}</span>
         </div>
       )}
-      {session && <Gizmo />}
+      {ready && <Gizmo />}
       <div className="bottom">
         {tab.playlist && tab.playlist.length > 1 && (
           <div className="pager">
@@ -108,7 +109,7 @@ function Overlays() {
             <button type="button" onClick={() => step(1)} title="Sonraki model (Page Down)" aria-label="Sonraki model"><ChevronRight size={16} aria-hidden /></button>
           </div>
         )}
-        {session && session.model.clips.length > 0 && <AnimationBar key={session.scene.uuid} />}
+        {ready && session.model.clips.length > 0 && <AnimationBar key={session.scene.uuid} />}
       </div>
     </>
   );
@@ -222,6 +223,7 @@ function AnimationBar() {
         }}
         onPointerUp={() => {
           s.playing = wasPlaying.current;
+          viewer?.invalidate();
           update();
         }}
         onChange={(e) => {
@@ -264,6 +266,7 @@ export function togglePlay() {
   if (!s.playing && s.action.time >= s.model.clips[s.clip].duration) s.seek(0);
   s.action.paused = false;
   s.playing = !s.playing;
+  viewer?.invalidate(); // Çizim döngüsünü uyandırır.
   touch();
 }
 

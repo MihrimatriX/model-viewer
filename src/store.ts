@@ -92,6 +92,8 @@ const set = useStore.setState;
 export let viewer: Viewer | null = null;
 const sessions = new Map<string, Session>();
 const closed: string[] = [];
+/** Arka plan sekmelerinin toplam belleği bunu aşarsa en uzun süredir bakılmayan boşaltılır. */
+const MEMORY_BUDGET = 3e9;
 const MAX_BACKGROUND = 8;
 const MAX_RECENTS = 300;
 
@@ -102,9 +104,17 @@ export const touch = () => set((s) => ({ tick: s.tick + 1 }));
 export function attachViewer(v: Viewer) {
   viewer = v;
   v.events.select = (o) => selectObject(o);
-  v.events.time = (time) => set({ time });
+  // Zaman göstergesi saniyede 30 kez yenilenir; 164 Hz ekranda arayüzü her karede çalıştırmaya değmez.
+  let shown = 0;
+  v.events.time = (time) => {
+    const now = performance.now();
+    if (now - shown < 33) return;
+    shown = now;
+    set({ time });
+  };
   v.events.contextLost = () => toast('Ekran kartı bağlantısı koptu, yeniden kuruluyor…', 'error');
   v.setTheme(get().settings.theme === 'dark');
+  void v.warmUp();
   pump();
 }
 
@@ -195,7 +205,7 @@ export function openFiles(files: FileInfo[], { background, playlist }: OpenOptio
   fresh.slice(0, MAX_BACKGROUND).forEach((t) => (t.status = 'queued'));
   set({ tabs: [...tabs, ...fresh] });
   remember(files);
-  if (background) void pump();
+  if (background) pump();
   else activate(first);
 }
 
@@ -221,47 +231,100 @@ export function activate(id: string | null) {
   const tab = get().tabs.find((t) => t.id === id);
   set({ active: tab ? id : null, selected: null, uvMaterial: null, time: 0 });
   const session = sessionOf(id);
-  viewer?.setActive(session ?? null);
   if (session) set({ selected: session.selected, time: session.action?.time ?? 0 });
+  if (session && tab) void show(tab.id, session);
+  else void viewer?.setActive(null);
   if (tab && (tab.status === 'idle' || tab.status === 'queued')) {
     patchTab(tab.id, { status: 'queued' });
-    void pump();
+    pump();
   }
 }
 
-let busy = false;
-/** Sıradaki sekmeyi yükler. Açık sekme her zaman önceliklidir. */
-async function pump() {
-  if (busy || !viewer) return;
+/** Modeli ekrana getirir; ilk gösterimde ekran kartına yüklenene kadar sekme hazırlanıyor görünür. */
+async function show(id: string, session: Session) {
+  used.delete(id);
+  used.add(id);
+  if (!session.warm) patchTab(id, { status: 'loading', phase: 'gpu' });
+  await viewer?.setActive(session);
+  if (sessions.get(id) === session) patchTab(id, { status: 'ready', phase: undefined });
+}
+
+/** Süren yüklemeler: sekme → iptal. Arka planda tek dosya çözülür; açık sekme onu beklemeden başlar. */
+const jobs = new Map<string, AbortController>();
+/** Sekmelerin bakılma sırası, en son bakılan sonda. */
+const used = new Set<string>();
+/** Bellek için boşaltılan sekmelerin bakış açısı. */
+const views = new Map<string, Pick<Session, 'position' | 'target' | 'orthoZoom' | 'orthoHeight'>>();
+
+function pump() {
+  if (!viewer) return;
   const { tabs, active } = get();
-  const next = tabs.find((t) => t.id === active && t.status === 'queued') ?? tabs.find((t) => t.status === 'queued');
-  if (!next) return;
-  busy = true;
-  const { id, path } = next;
+  const own = tabs.find((t) => t.id === active && t.status === 'queued');
+  const next = own ?? tabs.find((t) => t.status === 'queued');
+  if (!next || jobs.size >= (own ? 2 : 1)) return;
+  void loadTab(next).finally(() => {
+    touch();
+    pump();
+  });
+}
+
+async function loadTab({ id, path }: Tab) {
+  const job = new AbortController();
+  jobs.set(id, job);
+  const { signal } = job;
   patchTab(id, { status: 'loading', phase: 'read', error: undefined });
-  const stillWanted = () => get().tabs.some((t) => t.id === id && t.path === path);
   try {
-    const model = await viewer.load(path, (phase) => stillWanted() && patchTab(id, { phase }));
+    const model = await viewer!.load(path, { signal, onPhase: (phase) => !signal.aborted && patchTab(id, { phase }) });
     const session = new Session(model);
-    if (!stillWanted()) session.dispose();
-    else {
-      sessions.set(id, session);
-      if (model.clips.length) session.playClip(0);
-      patchTab(id, { status: 'ready', phase: undefined, size: model.bytes });
-      if (get().active === id) viewer.setActive(session);
-      // Adından eşleştirilen texture'lar arkadan gelir; rapor bitince güncellenir.
-      void model.textures.settled().then(() => {
-        session.refreshReport();
-        touch();
-      });
+    if (signal.aborted) return session.dispose();
+    sessions.set(id, session);
+    session.start();
+    const view = views.get(id);
+    if (view) {
+      Object.assign(session, view, { framed: true });
+      views.delete(id);
     }
+    patchTab(id, { size: model.bytes });
+    if (get().active === id) await show(id, session);
+    else patchTab(id, { status: 'ready', phase: undefined });
+    trim();
+    // Adından eşleştirilen texture'lar arkadan gelir; rapor bitince güncellenir.
+    void model.textures.settled().then(() => {
+      session.refreshReport();
+      touch();
+    });
   } catch (e) {
+    if (signal.aborted) return;
     console.error(path, e);
-    if (stillWanted()) patchTab(id, { status: 'error', phase: undefined, error: e instanceof Error ? e.message : String(e) });
+    patchTab(id, { status: 'error', phase: undefined, error: e instanceof Error ? e.message : String(e) });
+  } finally {
+    if (jobs.get(id) === job) jobs.delete(id);
   }
-  busy = false;
-  touch();
-  void pump();
+}
+
+function cancel(id: string) {
+  jobs.get(id)?.abort();
+  jobs.delete(id);
+  used.delete(id);
+  views.delete(id);
+}
+
+/** Bellek bütçesi aşılırsa arka plandaki en eski sekmeyi boşaltır; sekmeye dönülünce yeniden yüklenir. */
+function trim() {
+  const { active } = get();
+  let total = 0;
+  for (const s of sessions.values()) total += s.bytes;
+  const order = [...sessions.keys()].sort((a, b) => [...used].indexOf(a) - [...used].indexOf(b));
+  for (const id of order) {
+    if (total <= MEMORY_BUDGET) return;
+    const s = sessions.get(id)!;
+    if (id === active || s.edited) continue;
+    total -= s.bytes;
+    sessions.delete(id);
+    if (s.framed) views.set(id, { position: s.position, target: s.target, orthoZoom: s.orthoZoom, orthoHeight: s.orthoHeight });
+    viewer?.disposeSession(s);
+    patchTab(id, { status: 'idle' });
+  }
 }
 
 export function closeTab(id: string) {
@@ -269,12 +332,14 @@ export function closeTab(id: string) {
   const i = tabs.findIndex((t) => t.id === id);
   if (i < 0) return;
   closed.push(tabs[i].path);
+  cancel(id);
   const rest = tabs.filter((t) => t.id !== id);
   const session = sessions.get(id);
   sessions.delete(id);
   set({ tabs: rest });
   if (active === id) activate(rest[Math.min(i, rest.length - 1)]?.id ?? null);
   if (session) viewer?.disposeSession(session);
+  pump();
 }
 
 export function closeOthers(id: string | null) {
@@ -298,6 +363,7 @@ export function reload(id: string) {
 }
 
 function swap(id: string, path: string) {
+  cancel(id);
   const session = sessions.get(id);
   sessions.delete(id);
   const { playlist } = get().tabs.find((t) => t.id === id)!;
@@ -350,6 +416,7 @@ export async function setTexture(entry: MaterialEntry, kind: Kind, file: string)
   if (!s) return;
   try {
     await assignTexture(entry.material as StdMaterial, kind, file, s.model.textures, 'manual');
+    s.edited = true;
     s.refreshReport();
     viewer?.refresh();
   } catch {

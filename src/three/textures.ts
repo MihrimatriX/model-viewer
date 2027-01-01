@@ -6,17 +6,8 @@ import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { readPsd } from 'ag-psd';
+import { assetPath, assetUrl } from './assets.ts';
 import { baseName, findReferenced, type Packed } from './textureMatch.ts';
-
-/** Windows yolunu asset:// adresine çevirir. */
-export function assetUrl(path: string): string {
-  return 'asset://local/' + path.replace(/\\/g, '/').split('/').map(encodeURIComponent).join('/').replace(/^([A-Za-z])%3A/, '$1:');
-}
-
-export function assetPath(url: string): string {
-  const p = decodeURIComponent(new URL(url).pathname);
-  return (/^\/[a-z]:/i.test(p) ? p.slice(1) : p).replace(/\//g, '\\');
-}
 
 export type TextureOrigin = 'embedded' | 'file' | 'found' | 'auto' | 'manual';
 
@@ -151,6 +142,17 @@ export function createManager(ctx: TextureContext): THREE.LoadingManager {
   contexts.set(manager, ctx);
   // Uzantısı ne olursa olsun (tga, psd, dds...) tüm görseller bizim çözücüden geçer.
   manager.addHandler(/./, new THREE.TextureLoader(manager));
+  // USD görselleri gibi kütüphanenin kendi yükleyicisinden geçenler de beklensin; yoksa model dokusuz görünüp öyle kalır.
+  manager.onStart = () => {
+    void ctx.track(
+      new Promise<void>((done) => {
+        manager.onLoad = () => {
+          done();
+          ctx.onChange?.();
+        };
+      }),
+    );
+  };
   return manager;
 }
 

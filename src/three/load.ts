@@ -1,12 +1,7 @@
 import * as THREE from 'three';
-import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
-import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
-import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
-import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js';
 import { ColladaLoader } from 'three/examples/jsm/loaders/ColladaLoader.js';
 import { TDSLoader } from 'three/examples/jsm/loaders/TDSLoader.js';
 import { ThreeMFLoader } from 'three/examples/jsm/loaders/3MFLoader.js';
@@ -26,9 +21,14 @@ import { BVHLoader } from 'three/examples/jsm/loaders/BVHLoader.js';
 import { PDBLoader } from 'three/examples/jsm/loaders/PDBLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import FORMATS from '../../shared/formats.json';
-import { assetUrl, createManager, TextureContext } from './textures.ts';
+import { assetUrl } from './assets.ts';
+import { createManager, TextureContext } from './textures.ts';
 import { neutralize, prepareMaterials, type MaterialEntry, type StdMaterial } from './materials.ts';
-import { parseFbxLinks } from './fbxLinks.ts';
+import type { FbxLink } from './fbxLinks.ts';
+import type { ParseMessage, ParseRequest } from './parse.worker.ts';
+import { defaultMaterial, meshFrom, pointsFrom } from './simple.ts';
+import { decodeText } from './text.ts';
+import { unpackScene } from './transfer.ts';
 
 export interface FormatInfo {
   ext: string;
@@ -59,6 +59,11 @@ export interface LoadedModel {
 
 /** Metni kullanıcıya olduğu gibi gösterilebilen hata. */
 export class UserError extends Error {}
+/** Dosyanın kendisine ulaşılamadı: başka okuyucu denemek anlamsızdır. */
+class FileError extends UserError {}
+
+const MISSING = 'Dosya bulunamadı. Taşınmış ya da silinmiş olabilir.';
+const EMPTY = 'Dosya boş.';
 
 interface Parsed {
   object: THREE.Object3D;
@@ -66,10 +71,16 @@ interface Parsed {
   unit?: number;
   meta?: [string, string][];
   zUp?: boolean;
+  links?: FbxLink[] | null;
 }
 
 interface Ctx {
+  /** Yalnızca ana iş parçacığında çözülen biçimlerde dolu; diğerlerini worker kendisi okur. */
   buffer: ArrayBuffer;
+  url: string;
+  bytes: number;
+  onPhase: (p: Phase) => void;
+  signal?: AbortSignal;
   text: () => string;
   base: string;
   name: string;
@@ -79,7 +90,7 @@ interface Ctx {
   sidecars: string[];
 }
 
-export type Phase = 'read' | 'parse' | 'textures';
+export type Phase = 'read' | 'parse' | 'textures' | 'gpu';
 
 const cachedLoaders = new WeakMap<THREE.WebGLRenderer, { ktx2: KTX2Loader; draco: DRACOLoader }>();
 function sharedLoaders(renderer: THREE.WebGLRenderer) {
@@ -93,36 +104,59 @@ function sharedLoaders(renderer: THREE.WebGLRenderer) {
 
 const nextPaint = () => new Promise<void>((r) => setTimeout(r, 16));
 
-export async function loadModel(path: string, renderer: THREE.WebGLRenderer, onPhase?: (p: Phase) => void): Promise<LoadedModel> {
+/** Ana iş parçacığını kilitlemeden ayrı bir worker'da çözülen biçimler. */
+const WORKER_EXT = new Set(['fbx', 'obj', 'stl', 'ply']);
+
+export interface LoadOptions {
+  onPhase?: (p: Phase) => void;
+  /** Sekme kapanınca çözümleme yarıda kesilir; kuyruktaki sıradaki model beklemez. */
+  signal?: AbortSignal;
+}
+
+export async function loadModel(path: string, renderer: THREE.WebGLRenderer, { onPhase = () => {}, signal }: LoadOptions = {}): Promise<LoadedModel> {
   const name = path.split(/[\\/]/).pop()!;
   const ext = name.split('.').pop()!.toLowerCase();
   const format = formatOf(ext);
   if (!format) throw new UserError(`.${ext} biçimi desteklenmiyor`);
 
-  onPhase?.('read');
-  const [res, nearby] = await Promise.all([fetch(assetUrl(path)), window.api.scanTextures(path)]);
-  if (!res.ok) throw new UserError('Dosya bulunamadı. Taşınmış ya da silinmiş olabilir.');
-  const buffer = await res.arrayBuffer();
-  if (!buffer.byteLength) throw new UserError('Dosya boş.');
-
-  onPhase?.('parse');
-  await nextPaint(); // Çözümleme ana iş parçacığını tutmadan önce yükleniyor ekranı çizilsin.
-
+  onPhase('read');
+  const url = assetUrl(path);
   const { ktx2, draco } = sharedLoaders(renderer);
   const textures = new TextureContext(renderer, ktx2);
-  textures.images = nearby.images;
-  const manager = createManager(textures);
-  let text: string | undefined;
   const ctx: Ctx = {
-    buffer,
-    text: () => (text ??= decodeText(buffer)),
-    base: assetUrl(path).replace(/[^/]*$/, ''),
+    buffer: new ArrayBuffer(0),
+    url,
+    bytes: 0,
+    onPhase,
+    signal,
+    text: () => decodeText(ctx.buffer),
+    base: url.replace(/[^/]*$/, ''),
     name,
     ext,
-    manager,
+    manager: createManager(textures),
     textures,
-    sidecars: nearby.sidecars,
+    sidecars: [],
   };
+  const scan = window.api.scanTextures(path).then((n) => {
+    textures.images = n.images;
+    ctx.sidecars = n.sidecars;
+    return n;
+  });
+  const inWorker = format.engine === 'three' && WORKER_EXT.has(ext);
+  const early = inWorker ? viaWorker(ctx, scan) : null; // Okuma ve çözümleme hemen başlasın.
+  early?.catch(() => {});
+  if (!inWorker && format.engine === 'three') {
+    const res = await fetch(url, { signal }).catch(() => null);
+    if (!res?.ok) throw signal?.aborted ? new Error('iptal') : new FileError(MISSING);
+    ctx.buffer = await res.arrayBuffer();
+    ctx.bytes = ctx.buffer.byteLength;
+    if (!ctx.bytes) throw new FileError(EMPTY);
+  }
+  const nearby = await scan;
+  if (!inWorker) {
+    onPhase('parse');
+    await nextPaint(); // Çözümleme ana iş parçacığını tutmadan önce yükleniyor ekranı çizilsin.
+  }
 
   let parsed: Parsed;
   const notes: string[] = [];
@@ -130,10 +164,11 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, onP
     if (format.engine === 'assimp') parsed = await viaAssimp(ctx, draco);
     else if (format.engine === 'occt') parsed = await viaOcct(ctx);
     else if (format.engine === 'ifc') parsed = await viaIfc(ctx);
+    else if (early) parsed = await early;
     else parsed = await parsers[ext](ctx, draco);
     if (!hasContent(parsed)) throw new UserError('Dosyada görüntülenebilir geometri yok.');
   } catch (first) {
-    if (format.engine !== 'three' || !ASSIMP_FALLBACK.has(ext)) throw friendly(first, ext);
+    if (signal?.aborted || first instanceof FileError || format.engine !== 'three' || !ASSIMP_FALLBACK.has(ext)) throw friendly(first, ext);
     // Eski FBX sürümleri gibi durumlarda ikinci bir okuyucu denenir.
     try {
       textures.missing.clear();
@@ -145,7 +180,9 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, onP
     }
   }
 
-  onPhase?.('textures');
+  ctx.buffer = new ArrayBuffer(0);
+
+  onPhase('textures');
   const content = parsed.object;
   const root = new THREE.Group();
   root.add(content);
@@ -156,7 +193,7 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, onP
     modelName: name,
     soleModel: nearby.modelsInFolder <= 1,
     isGltf: ext === 'glb' || ext === 'gltf' || ext === 'vrm',
-    fbxLinks: ext === 'fbx' ? parseFbxLinks(buffer) : null,
+    fbxLinks: ext === 'fbx' ? (parsed.links ?? []) : null,
     notes,
   });
 
@@ -166,20 +203,12 @@ export async function loadModel(path: string, renderer: THREE.WebGLRenderer, onP
     clips: parsed.clips ?? [],
     materials,
     textures,
-    bytes: buffer.byteLength,
+    bytes: ctx.bytes,
     unit: parsed.unit ?? format.unit ?? null,
     zUp,
     meta: parsed.meta ?? [],
     notes,
   };
-}
-
-function decodeText(buffer: ArrayBuffer) {
-  const b = new Uint8Array(buffer);
-  if (b[0] === 0xff && b[1] === 0xfe) return new TextDecoder('utf-16le').decode(buffer);
-  const utf8 = new TextDecoder('utf-8').decode(buffer);
-  // Eski araçlar Türkçe adları Windows-1254 ile yazar.
-  return utf8.slice(0, 200_000).includes('�') ? new TextDecoder('windows-1254').decode(buffer) : utf8;
 }
 
 function hasContent(p: Parsed) {
@@ -212,33 +241,6 @@ function friendly(e: unknown, ext: string): Error {
 // ---------------------------------------------------------------------------
 
 const ASSIMP_FALLBACK = new Set(['fbx', 'obj', 'dae', '3ds', 'stl', 'ply', 'lwo', '3mf', 'amf', 'md2']);
-
-function defaultMaterial(name: string, extra: THREE.MeshStandardMaterialParameters = {}) {
-  return new THREE.MeshStandardMaterial({ name, color: 0xb9bcc2, roughness: 0.65, metalness: 0, side: THREE.DoubleSide, ...extra });
-}
-
-function meshFrom(geometry: THREE.BufferGeometry, name: string): THREE.Object3D {
-  const stem = name.replace(/\.[^.]+$/, '');
-  const colored = !!geometry.attributes.color;
-  if (!geometry.attributes.normal) geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, defaultMaterial(stem, colored ? { vertexColors: true, color: 0xffffff } : {}));
-  mesh.name = stem;
-  return mesh;
-}
-
-function pointsFrom(geometry: THREE.BufferGeometry, name: string): THREE.Object3D {
-  geometry.computeBoundingSphere();
-  const r = geometry.boundingSphere?.radius || 1;
-  const material = new THREE.PointsMaterial({
-    name: 'Noktalar',
-    size: r / 220,
-    vertexColors: !!geometry.attributes.color,
-    color: geometry.attributes.color ? 0xffffff : 0xc9ccd2,
-  });
-  const p = new THREE.Points(geometry, material);
-  p.name = name;
-  return p;
-}
 
 type Parser = (c: Ctx, draco: DRACOLoader) => Promise<Parsed> | Parsed;
 
@@ -288,38 +290,6 @@ const parsers: Record<string, Parser> = {
   glb: parseGltf,
   gltf: parseGltf,
   vrm: parseGltf,
-
-  fbx: (c) => {
-    const object = new FBXLoader(c.manager).parse(c.buffer, c.base);
-    const cm = Number(object.userData.unitScaleFactor) || 1;
-    return { object, clips: object.animations, unit: cm / 100, meta: fbxMeta(c.buffer) };
-  },
-
-  obj: async (c) => {
-    const loader = new OBJLoader(c.manager);
-    const text = c.text();
-    const refs = [...text.matchAll(/^mtllib\s+(.+?)\s*$/gm)].map((m) => m[1]);
-    const stem = c.name.replace(/\.[^.]+$/, '').toLowerCase();
-    const lower = (p: string) => p.split(/[\\/]/).pop()!.toLowerCase();
-    const mtls = c.sidecars.filter((p) => p.toLowerCase().endsWith('.mtl'));
-    const mtl = mtls.find((p) => refs.some((r) => lower(r) === lower(p))) ?? mtls.find((p) => lower(p) === `${stem}.mtl`);
-    if (mtl) {
-      const body = decodeText(await (await fetch(assetUrl(mtl))).arrayBuffer());
-      const materials = new MTLLoader(c.manager).parse(body, assetUrl(mtl).replace(/[^/]*$/, ''));
-      materials.preload();
-      loader.setMaterials(materials);
-    } else if (refs.length) {
-      c.textures.missing.add(refs[0]);
-    }
-    return { object: loader.parse(text) };
-  },
-
-  stl: (c) => ({ object: meshFrom(new STLLoader().parse(c.buffer), c.name) }),
-
-  ply: (c) => {
-    const g = new PLYLoader().parse(c.buffer);
-    return { object: g.index || /element\s+face\s+[1-9]/.test(headerText(c.buffer)) ? meshFrom(g, c.name) : pointsFrom(g, c.name) };
-  },
 
   dae: (c) => {
     const text = c.text();
@@ -411,47 +381,76 @@ const parsers: Record<string, Parser> = {
   },
 };
 
-function headerText(buffer: ArrayBuffer) {
-  return new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 4096)));
-}
-
-/** FBX başlığından sürüm ve dışa aktaran program. */
-function fbxMeta(buffer: ArrayBuffer): [string, string][] {
-  const meta: [string, string][] = [];
-  const head = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16384)));
-  const binary = head.startsWith('Kaydara FBX Binary');
-  const version = binary ? new DataView(buffer).getUint32(23, true) : Number(head.match(/FBXVersion:\s*(\d+)/)?.[1]);
-  if (version) meta.push(['FBX sürümü', `${(version / 1000).toFixed(1)} ${binary ? '(ikili)' : '(metin)'}`]);
-  let creator: string | undefined;
-  if (binary) {
-    // "Creator" düğümünün değeri: 'S' + uint32 uzunluk + metin.
-    const at = head.indexOf('CreatorS');
-    if (at > 0) {
-      const len = new DataView(buffer).getUint32(at + 8, true);
-      if (len < 200) creator = head.slice(at + 12, at + 12 + len);
-    }
-  } else creator = head.match(/Creator:\s*"([^"]+)"/)?.[1];
-  if (creator?.trim()) meta.push(['Oluşturan', creator.trim()]);
-  return meta;
-}
-
 // --- Worker üzerinden dönüştürme ---------------------------------------------
 
-function convert<T>(message: Record<string, unknown>): Promise<T> {
+/** FBX, OBJ, STL ve PLY: okuma, çözümleme ve köşe birleştirme worker'da; burada yalnızca nesneler kurulur. */
+function viaWorker(c: Ctx, scan: Promise<{ sidecars: string[] }>): Promise<Parsed> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(new URL('./parse.worker.ts', import.meta.url), { type: 'module' });
+    const stop = () => {
+      worker.terminate(); // Okuyucunun yüzlerce MB'lık ara belleği anında geri verilir.
+      c.signal?.removeEventListener('abort', abort);
+    };
+    const abort = () => {
+      stop();
+      reject(new Error('iptal'));
+    };
+    if (c.signal?.aborted) return abort();
+    c.signal?.addEventListener('abort', abort);
+    worker.onerror = (e) => {
+      stop();
+      reject(new Error(e.message || 'Okuyucu çöktü.'));
+    };
+    worker.onmessage = (e: MessageEvent<ParseMessage>) => {
+      const m = e.data;
+      if (m.type === 'read') {
+        c.bytes = m.bytes;
+        return c.onPhase('parse');
+      }
+      stop();
+      if (m.type === 'error') {
+        return reject(m.code === 'missing' ? new FileError(MISSING) : m.code === 'empty' ? new FileError(EMPTY) : new Error(m.message));
+      }
+      // Gömülü texture'lar worker'dan ham veri olarak gelir; adresleri ancak burada kalıcıdır.
+      void scan.then(() => {
+        const urls = m.blobs.map((b) => URL.createObjectURL(b));
+        m.missing.forEach((x) => c.textures.missing.add(x));
+        const { object, clips } = unpackScene(m.scene, (request) => {
+          const embedded = /^embedded:(\d+)$/.exec(request);
+          return c.textures.load(embedded ? urls[+embedded[1]] : request);
+        });
+        void c.textures.settled().then(() => urls.forEach((u) => URL.revokeObjectURL(u)));
+        resolve({ object, clips, unit: m.unit, meta: m.meta, links: m.links });
+      }, reject);
+    };
+    worker.postMessage({ url: c.url, base: c.base, name: c.name, ext: c.ext } satisfies ParseRequest);
+    void scan.then((n) => worker.postMessage({ sidecars: n.sidecars }));
+  });
+}
+
+function convert<T>(c: Ctx, engine: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const worker = new Worker('/workers/convert.js');
     const done = (fn: () => void) => {
       worker.terminate(); // wasm belleği geri verilsin.
+      c.signal?.removeEventListener('abort', abort);
       fn();
     };
-    worker.onmessage = (e) => done(() => (e.data.ok ? resolve(e.data) : reject(new UserError('Dosya bu okuyucuyla çözümlenemedi.'))));
+    const abort = () => done(() => reject(new Error('iptal')));
+    if (c.signal?.aborted) return abort();
+    c.signal?.addEventListener('abort', abort);
+    worker.onmessage = (e) => {
+      const m = e.data;
+      if (m.read) c.bytes = m.read;
+      else done(() => (m.ok ? resolve(m) : reject(m.code === 'missing' ? new FileError(MISSING) : m.code === 'empty' ? new FileError(EMPTY) : new UserError('Dosya bu okuyucuyla çözümlenemedi.'))));
+    };
     worker.onerror = (e) => done(() => reject(new Error(e.message || 'Dönüştürücü çöktü.')));
-    worker.postMessage(message);
+    worker.postMessage({ engine, name: c.name, url: c.url, baseUrl: c.base });
   });
 }
 
 async function viaAssimp(c: Ctx, draco: DRACOLoader): Promise<Parsed> {
-  const { glb } = await convert<{ glb: ArrayBuffer }>({ engine: 'assimp', name: c.name, buffer: c.buffer, baseUrl: c.base });
+  const { glb } = await convert<{ glb: ArrayBuffer }>(c, 'assimp');
   c.textures.flipY = false;
   const { object, clips } = gltfResult(await gltfLoader(c, draco).parseAsync(glb, c.base));
   // Bu biçimlerde yüzey yönü güvenilir değildir; ters yüzler kaybolmasın.
@@ -471,12 +470,12 @@ interface OcctMesh {
   name: string;
   color?: [number, number, number];
   brep_faces: { first: number; last: number; color: [number, number, number] | null }[];
-  attributes: { position: { array: number[] }; normal?: { array: number[] } };
-  index: { array: number[] };
+  attributes: { position: { array: Float32Array }; normal?: { array: Float32Array } };
+  index: { array: Uint32Array };
 }
 
 async function viaOcct(c: Ctx): Promise<Parsed> {
-  const { root, meshes } = await convert<{ root: OcctNode; meshes: OcctMesh[] }>({ engine: 'occt', name: c.name, buffer: c.buffer });
+  const { root, meshes } = await convert<{ root: OcctNode; meshes: OcctMesh[] }>(c, 'occt');
   const palette = new Map<string, THREE.MeshStandardMaterial>();
   const materialFor = (rgb?: [number, number, number] | null) => {
     const key = rgb?.join() ?? 'default';
@@ -491,9 +490,9 @@ async function viaOcct(c: Ctx): Promise<Parsed> {
   const build = (i: number) => {
     const src = meshes[i];
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(src.attributes.position.array, 3));
-    g.setIndex(src.index.array);
-    if (src.attributes.normal) g.setAttribute('normal', new THREE.Float32BufferAttribute(src.attributes.normal.array, 3));
+    g.setAttribute('position', new THREE.BufferAttribute(src.attributes.position.array, 3));
+    g.setIndex(new THREE.BufferAttribute(src.index.array, 1));
+    if (src.attributes.normal) g.setAttribute('normal', new THREE.BufferAttribute(src.attributes.normal.array, 3));
     else g.computeVertexNormals();
     const base = materialFor(src.color);
     const list = [base];
@@ -529,7 +528,7 @@ interface IfcElement {
 }
 
 async function viaIfc(c: Ctx): Promise<Parsed> {
-  const { elements } = await convert<{ elements: IfcElement[] }>({ engine: 'ifc', name: c.name, buffer: c.buffer });
+  const { elements } = await convert<{ elements: IfcElement[] }>(c, 'ifc');
   const palette = new Map<string, THREE.MeshStandardMaterial>();
   const root = new THREE.Group();
   root.name = c.name.replace(/\.[^.]+$/, '');

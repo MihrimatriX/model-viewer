@@ -39,7 +39,19 @@ async function runOcct({ name, buffer }) {
   const read = ext.startsWith('st') ? occt.ReadStepFile : ext.startsWith('ig') ? occt.ReadIgesFile : occt.ReadBrepFile;
   const result = read(new Uint8Array(buffer), null);
   if (!result.success) throw new Error('occt');
-  return { payload: { root: result.root, meshes: result.meshes }, transfer: [] };
+  // Düz JS dizileri kopyalanırken arayüzü dondurur; tipli diziler devredilir.
+  const transfer = [];
+  const typed = (holder, Type) => {
+    if (!holder) return;
+    holder.array = new Type(holder.array);
+    transfer.push(holder.array.buffer);
+  };
+  for (const m of result.meshes) {
+    typed(m.attributes.position, Float32Array);
+    typed(m.attributes.normal, Float32Array);
+    typed(m.index, Uint32Array);
+  }
+  return { payload: { root: result.root, meshes: result.meshes }, transfer };
 }
 
 async function runIfc({ buffer }) {
@@ -82,7 +94,12 @@ const ENGINES = { assimp: runAssimp, occt: runOcct, ifc: runIfc };
 
 self.onmessage = async (e) => {
   try {
-    const { payload, transfer } = await ENGINES[e.data.engine](e.data);
+    const res = await fetch(e.data.url).catch(() => null);
+    if (!res?.ok) return self.postMessage({ ok: false, code: 'missing' });
+    const buffer = await res.arrayBuffer();
+    if (!buffer.byteLength) return self.postMessage({ ok: false, code: 'empty' });
+    self.postMessage({ read: buffer.byteLength });
+    const { payload, transfer } = await ENGINES[e.data.engine]({ ...e.data, buffer });
     self.postMessage({ ok: true, ...payload }, transfer);
   } catch (err) {
     self.postMessage({ ok: false, error: String(err?.message ?? err) });

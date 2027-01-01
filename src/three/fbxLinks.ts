@@ -81,3 +81,23 @@ function each(bytes: Uint8Array, pattern: string, fn: (at: number) => void) {
     if (p.every((v, k) => bytes[i + k] === v)) fn(i);
   }
 }
+
+/** FBX başlığından sürüm ve dışa aktaran program. */
+export function fbxMeta(buffer: ArrayBuffer): [string, string][] {
+  const meta: [string, string][] = [];
+  const head = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 16384)));
+  const binary = head.startsWith('Kaydara FBX Binary');
+  const version = binary ? new DataView(buffer).getUint32(23, true) : Number(head.match(/FBXVersion:\s*(\d+)/)?.[1]);
+  if (version) meta.push(['FBX sürümü', `${(version / 1000).toFixed(1)} ${binary ? '(ikili)' : '(metin)'}`]);
+  let creator: string | undefined;
+  if (binary) {
+    // "Creator" düğümünün değeri: 'S' + uint32 uzunluk + metin.
+    const at = head.indexOf('CreatorS');
+    if (at > 0) {
+      const len = new DataView(buffer).getUint32(at + 8, true);
+      if (len < 200) creator = head.slice(at + 12, at + 12 + len);
+    }
+  } else creator = head.match(/Creator:\s*"([^"]+)"/)?.[1];
+  if (creator?.trim()) meta.push(['Oluşturan', creator.trim()]);
+  return meta;
+}

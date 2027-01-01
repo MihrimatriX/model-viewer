@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { matchTextures, parseTextureName, type Kind, type Slot } from './textureMatch.ts';
 import type { FbxLink } from './fbxLinks.ts';
-import { assetUrl, repack, type TextureContext, type TextureOrigin } from './textures.ts';
+import { assetUrl } from './assets.ts';
+import { repack, type TextureContext, type TextureOrigin } from './textures.ts';
 
 export type StdMaterial = THREE.MeshStandardMaterial;
 
@@ -55,8 +56,9 @@ export async function prepareMaterials(root: THREE.Object3D, ctx: TextureContext
     const g = mesh.geometry;
     if (!g.attributes.normal && g.attributes.position) {
       g.computeVertexNormals();
-      noNormals++;
+      g.userData.computedNormals = true;
     }
+    if (g.userData.computedNormals) noNormals++;
     mesh.castShadow = mesh.receiveShadow = true;
     if ((mesh as THREE.SkinnedMesh).isSkinnedMesh) mesh.frustumCulled = false;
 

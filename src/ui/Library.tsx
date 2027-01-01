@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight, Clock, FileBox, Folder, FolderPlus, Moon, RefreshCw, Search, Star, Sun } from 'lucide-react';
 import {
   addFolder, forgetRecent, openFiles, openPaths, removeFolder, rescan, setSettings, toggleFavorite, useStore, type Recent, type Source,
@@ -8,8 +8,38 @@ import { formats } from '../three/load.ts';
 import { IconButton, openMenu } from './bits.tsx';
 
 type Sort = 'name' | 'new' | 'size';
-const PAGE = 120;
 const EMPTY: FileInfo[] = [];
+const collator = new Intl.Collator('tr', { numeric: true }); // localeCompare'den kat kat hızlıdır.
+
+const ORDER: Record<Sort, (a: FileInfo, b: FileInfo) => number> = {
+  name: (a, b) => collator.compare(a.name, b.name),
+  new: (a, b) => b.mtime - a.mtime,
+  size: (a, b) => b.size - a.size,
+};
+/** Sıralama liste başına bir kez yapılır; arama ve süzme sıralı listeyi yalnızca eler. */
+const sortedLists = new WeakMap<FileInfo[], Partial<Record<Sort, FileInfo[]>>>();
+function sorted(list: FileInfo[], by: Sort): FileInfo[] {
+  let known = sortedLists.get(list);
+  if (!known) sortedLists.set(list, (known = {}));
+  return (known[by] ??= [...list].sort(ORDER[by]));
+}
+
+const haystacks = new WeakMap<FileInfo, string>();
+function haystack(f: FileInfo): string {
+  let h = haystacks.get(f);
+  if (h === undefined) haystacks.set(f, (h = f.path.toLocaleLowerCase('tr')));
+  return h;
+}
+
+let favoriteList: FileInfo[] | null = null;
+let favoritePaths = new Set<string>();
+function isFavorite(list: FileInfo[], path: string) {
+  if (list !== favoriteList) {
+    favoriteList = list;
+    favoritePaths = new Set(list.map((f) => f.path));
+  }
+  return favoritePaths.has(path);
+}
 
 const join = (root: string, dir: string) => `${root.replace(/\\+$/, '')}\\${dir}`;
 const pickFolders = async () => {
@@ -45,19 +75,9 @@ export function Library({ hidden }: { hidden: boolean }) {
 
   const files = useMemo(() => {
     const words = query.toLocaleLowerCase('tr').split(/\s+/).filter(Boolean);
-    const out = base.filter((f) => {
-      if (exts.size && !exts.has(f.ext)) return false;
-      if (!words.length) return true;
-      const hay = f.path.toLocaleLowerCase('tr');
-      return words.every((w) => hay.includes(w));
-    });
-    if (source.kind === 'recent') return out; // En son açılan üstte kalır.
-    const by: Record<Sort, (a: FileInfo, b: FileInfo) => number> = {
-      name: (a, b) => a.name.localeCompare(b.name, 'tr', { numeric: true }),
-      new: (a, b) => b.mtime - a.mtime,
-      size: (a, b) => b.size - a.size,
-    };
-    return out.sort(by[sort]);
+    const all = source.kind === 'recent' ? base : sorted(base, sort); // Son açılanlarda en yeni üstte kalır.
+    if (!words.length && !exts.size) return all;
+    return all.filter((f) => (!exts.size || exts.has(f.ext)) && words.every((w) => haystack(f).includes(w)));
   }, [base, query, exts, sort, source.kind]);
 
   const nothingYet = !folders.length && !recents.length && !favorites.length;
@@ -109,7 +129,7 @@ export function Library({ hidden }: { hidden: boolean }) {
                 ))}
               </div>
             )}
-            <Grid key={`${JSON.stringify(source)}|${query}|${[...exts]}|${sort}`} files={files} source={source} size={size} scanning={!!scan?.scanning} searching={!!query || exts.size > 0} />
+            <Grid resetKey={`${JSON.stringify(source)}|${query}|${[...exts]}|${sort}`} files={files} source={source} size={size} scanning={!!scan?.scanning} searching={!!query || exts.size > 0} />
           </>
         )}
       </main>
@@ -124,26 +144,66 @@ function emptyText(source: Source, searching: boolean) {
   return 'Bu klasörde desteklenen model yok.';
 }
 
-function Grid({ files, source, size, scanning, searching }: { files: FileInfo[]; source: Source; size: number; scanning: boolean; searching: boolean }) {
-  const [limit, setLimit] = useState(PAGE);
-  const scroller = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
-  const more = limit < files.length;
-  useEffect(() => {
-    if (!more) return;
-    const io = new IntersectionObserver(([e]) => e.isIntersecting && setLimit((n) => n + PAGE), { root: scroller.current, rootMargin: '800px' });
-    io.observe(end.current!);
-    return () => io.disconnect();
-  }, [more, limit]);
+const GAP = 14;
+const PADDING = 40;
+const OVERSCAN = 2;
 
-  const playlist = useMemo(() => files.map((f) => f.path), [files]);
+/** Yalnızca ekrandaki satırlar (ve birkaç fazlası) kurulur; liste uzunluğu kaydırma hızını etkilemez. */
+function Grid({ files, source, size, scanning, searching, resetKey }: { files: FileInfo[]; source: Source; size: number; scanning: boolean; searching: boolean; resetKey: string }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const [view, setView] = useState({ width: 0, height: 0 });
+  const [top, setTop] = useState(0);
+  const [text, setText] = useState(66); // Kartın küçük resim altındaki yazı yüksekliği; ilk karttan ölçülür.
+
+  useLayoutEffect(() => {
+    const el = scroller.current!;
+    const measure = () => {
+      if (el.clientWidth) setView({ width: el.clientWidth - PADDING, height: el.clientHeight }); // Kütüphane gizliyken 0 gelir.
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const columns = Math.max(1, Math.floor((view.width + GAP) / (size + GAP)));
+  const row = (view.width - GAP * (columns - 1)) / columns + text + GAP;
+  const rows = Math.ceil(files.length / columns);
+  const from = Math.max(0, Math.min(Math.floor(top / row), rows - 1) - OVERSCAN);
+  const to = Math.min(rows, Math.ceil((top + view.height) / row) + OVERSCAN);
+
+  useLayoutEffect(() => {
+    scroller.current!.scrollTop = 0;
+    setTop(0);
+  }, [resetKey]);
+  useLayoutEffect(() => {
+    const card = grid.current?.firstElementChild as HTMLElement | null;
+    if (card?.offsetWidth) setText(card.offsetHeight - card.offsetWidth);
+  }, [view.width, size, files.length > 0]);
+
+  const latest = useRef(files);
+  latest.current = files;
+  const playlist = useCallback(() => latest.current.map((f) => f.path), []);
+
   return (
-    <div className="grid-scroll" ref={scroller}>
+    <div
+      className="grid-scroll"
+      ref={scroller}
+      onScroll={(e) => {
+        // Satır değişmedikçe yeniden çizmeye gerek yok.
+        const next = Math.floor(e.currentTarget.scrollTop / row) * row;
+        if (next !== top) setTop(next);
+      }}
+    >
       {!files.length && !scanning && <p className="empty">{emptyText(source, searching)}</p>}
-      <div className="grid" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }}>
-        {files.slice(0, limit).map((f) => <Card key={f.path} file={f} source={source} playlist={playlist} />)}
-      </div>
-      <div ref={end} style={{ height: 1 }} />
+      {view.width > 0 && (
+        <div style={{ height: Math.max(0, rows * row - GAP) }}>
+          <div className="grid" ref={grid} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, transform: `translateY(${from * row}px)` }}>
+            {files.slice(from * columns, to * columns).map((f) => <Card key={f.path} file={f} recent={source.kind === 'recent'} playlist={playlist} />)}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -155,47 +215,37 @@ window.api.onThumb((path, record) => {
   waiting.get(path)?.(record);
 });
 
-function useThumb(file: FileInfo, ref: React.RefObject<HTMLElement | null>) {
+function useThumb(file: FileInfo) {
   const [record, setRecord] = useState<ThumbRecord | undefined>(() => thumbCache.get(file.path));
   useEffect(() => {
     if (record) return;
     let asked = false;
     waiting.set(file.path, setRecord);
-    const io = new IntersectionObserver(
-      ([e]) => {
-        if (e.isIntersecting && !asked) {
-          asked = true;
-          void window.api.requestThumb(file).then((r) => {
-            if (r.pending) return;
-            thumbCache.set(file.path, r);
-            setRecord(r);
-          });
-        } else if (!e.isIntersecting && asked) {
-          asked = false; // Ekrandan çıkanı sıradan düşür: önce bakılan klasör hazırlansın.
-          window.api.cancelThumb(file.path);
-        }
-      },
-      { root: ref.current!.closest('.grid-scroll'), rootMargin: '300px' },
-    );
-    io.observe(ref.current!);
+    // Hızlı kaydırırken geçilen kartlar için istek gönderilmez.
+    const timer = setTimeout(() => {
+      asked = true;
+      void window.api.requestThumb(file).then((r) => {
+        if (r.pending) return;
+        thumbCache.set(file.path, r);
+        setRecord(r);
+      });
+    }, 70);
     return () => {
-      io.disconnect();
-      waiting.delete(file.path);
-      if (asked) window.api.cancelThumb(file.path);
+      clearTimeout(timer);
+      if (waiting.get(file.path) === setRecord) waiting.delete(file.path);
+      if (asked) window.api.cancelThumb(file.path); // Ekrandan çıkan sıradan düşer: önce bakılan hazırlansın.
     };
   }, [file.path, record]);
   return record;
 }
 
-function Card({ file, source, playlist }: { file: FileInfo; source: Source; playlist: string[] }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const thumb = useThumb(file, ref);
-  const favorite = useStore((s) => s.favorites.some((f) => f.path === file.path));
-  const open = (background = false) => openFiles([file], { background, playlist });
+const Card = memo(function Card({ file, recent, playlist }: { file: FileInfo; recent: boolean; playlist: () => string[] }) {
+  const thumb = useThumb(file);
+  const favorite = useStore((s) => isFavorite(s.favorites, file.path));
+  const open = (background = false) => openFiles([file], { background, playlist: playlist() });
   return (
     <div
       className="card"
-      ref={ref}
       role="button"
       tabIndex={0}
       title={file.path}
@@ -210,7 +260,7 @@ function Card({ file, source, playlist }: { file: FileInfo; source: Source; play
           { label: favorite ? 'Favorilerden çıkar' : 'Favorilere ekle', run: () => toggleFavorite(file) },
           { label: 'Klasörde göster', run: () => window.api.reveal(file.path) },
           { label: 'Dosya yolunu kopyala', run: () => window.api.copyText(file.path) },
-          ...(source.kind === 'recent' ? [{ label: 'Listeden kaldır', run: () => forgetRecent(file.path) }] : []),
+          ...(recent ? [{ label: 'Listeden kaldır', run: () => forgetRecent(file.path) }] : []),
         ])
       }
     >
@@ -236,11 +286,11 @@ function Card({ file, source, playlist }: { file: FileInfo; source: Source; play
           {bytes(file.size)}
           {!!thumb?.triangles && ` · ${short(thumb.triangles)} üçgen`}
         </span>
-        <small>{source.kind === 'recent' ? ago((file as Recent).opened) : parentDir(file.path)}</small>
+        <small>{recent ? ago((file as Recent).opened) : parentDir(file.path)}</small>
       </div>
     </div>
   );
-}
+});
 
 // --- Kenar çubuğu --------------------------------------------------------------------
 
@@ -271,7 +321,7 @@ function buildTree(root: string, files: FileInfo[]): Node {
     }
   }
   const sort = (n: Node) => {
-    n.children.sort((a, b) => a.name.localeCompare(b.name, 'tr', { numeric: true }));
+    n.children.sort((a, b) => collator.compare(a.name, b.name));
     n.children.forEach(sort);
   };
   sort(top);

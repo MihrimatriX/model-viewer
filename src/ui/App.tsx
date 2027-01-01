@@ -104,6 +104,7 @@ function hideSelected() {
   const s = activeSession();
   if (!s?.selected) return;
   s.selected.visible = false;
+  s.edited = true;
   selectObject(null);
   viewer?.invalidateScene();
   touch();

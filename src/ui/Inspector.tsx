@@ -107,6 +107,7 @@ function InfoPanel({ session }: { session: Session }) {
             options={[{ id: 'y', label: 'Y' }, { id: 'z', label: 'Z' }]}
             onChange={(v) => {
               session.setZUp(v === 'z');
+              session.edited = true;
               viewer?.rebuildGround();
               viewer?.view('home');
               touch();
@@ -293,6 +294,7 @@ function ScenePanel({ session }: { session: Session }) {
                 onClick={(e) => {
                   e.stopPropagation();
                   o.visible = !o.visible;
+                  session.edited = true;
                   viewer?.invalidateScene();
                   touch();
                 }}
@@ -379,6 +381,7 @@ function Material({ entry, session, open, toggle }: { entry: MaterialEntry; sess
   const thumb = m.map ? preview(m.map) : null;
   const color = m.color ? `#${m.color.getHexString()}` : '#888888';
   const changed = () => {
+    session.edited = true;
     session.refreshReport();
     viewer?.refresh();
     touch();

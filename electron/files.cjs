@@ -17,6 +17,7 @@ const TEXTURE_DIR = /^(textures?|tex|maps?|images?|img|materials?|mats?|bitmaps?
 const SKIP_DIR = new Set(['node_modules', '.git', '.svn', '.vs', '$recycle.bin', 'system volume information']);
 const UNITY_GENERATED = new Set(['library', 'temp', 'logs', 'obj', 'usersettings']);
 
+const collator = new Intl.Collator('tr', { numeric: true, sensitivity: 'base' });
 const extOf = (p) => path.extname(p).slice(1).toLowerCase();
 
 async function readDir(dir) {
@@ -76,7 +77,7 @@ async function siblings(file) {
   return entries
     .filter((e) => e.isFile() && (SCAN_EXT.has(extOf(e.name)) || extOf(e.name) === own))
     .map((e) => path.join(dir, e.name))
-    .sort((a, b) => a.localeCompare(b, 'tr', { numeric: true, sensitivity: 'base' }));
+    .sort(collator.compare);
 }
 
 /**

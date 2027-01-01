@@ -3,18 +3,23 @@
 const { BrowserWindow, ipcMain } = require('electron');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const VERSION = 2; // Görünüm değişirse artır: eski önbellek geçersiz olur.
-const MAX_BYTES = 200 * 1024 * 1024;
+const MAX_BYTES = 400 * 1024 * 1024;
 const TIMEOUT = 60_000;
+// Dosyalar worker'larda çözüldüğü için birkaçı aynı anda hazırlanabilir. Bellek taşmasın diye
+// aynı anda işlenen toplam boyut da sınırlıdır; tek başına büyük bir dosya yine işlenir.
+const PARALLEL = Math.max(1, Math.min(3, Math.floor(os.cpus().length / 4)));
+const PARALLEL_BYTES = 150 * 1024 * 1024;
 const IDLE_CLOSE = 45_000;
 
 class ThumbService {
   constructor({ dir, preload, url, notify }) {
     Object.assign(this, { dir, preload, url, notify });
     this.queue = [];
-    this.current = null;
+    this.active = new Map();
     this.win = null;
     this.ready = false;
     fs.mkdirSync(dir, { recursive: true });
@@ -26,7 +31,7 @@ class ThumbService {
       }
     });
     ipcMain.on('thumb:worker-done', (e, id, result) => {
-      if (this.current && this.current.id === id) this.finish(result);
+      this.finish(id, result);
     });
   }
 
@@ -45,7 +50,7 @@ class ThumbService {
       }
     }
     if (file.size > MAX_BYTES) return { error: 'large' };
-    if (this.current?.id !== id) {
+    if (!this.active.has(id)) {
       this.queue = this.queue.filter((j) => j.id !== id);
       this.queue.push({ id, file }); // Son istenen önce işlenir (ekranda görünen o).
     }
@@ -72,22 +77,30 @@ class ThumbService {
 
   pump() {
     clearTimeout(this.idle);
-    if (this.current) return;
-    if (!this.queue.length) {
+    if (!this.queue.length && !this.active.size) {
       this.idle = setTimeout(() => this.closeWindow(), IDLE_CLOSE);
       return;
     }
+    if (!this.queue.length) return;
     this.ensureWindow();
     if (!this.ready) return;
-    this.current = this.queue.pop();
-    this.timer = setTimeout(() => this.fail('timeout'), TIMEOUT);
-    this.win.webContents.send('thumb:job', this.current.id, this.current.file);
+    while (this.queue.length && this.active.size < PARALLEL) {
+      let room = PARALLEL_BYTES;
+      for (const j of this.active.values()) room -= j.file.size;
+      // Son istenen önce; sığmıyorsa beklemek yerine sığan en yeni dosya öne alınır.
+      const at = this.active.size ? this.queue.findLastIndex((j) => j.file.size <= room) : this.queue.length - 1;
+      if (at < 0) return;
+      const [next] = this.queue.splice(at, 1);
+      this.active.set(next.id, { ...next, timer: setTimeout(() => this.fail('timeout', next.id), TIMEOUT) });
+      this.win.webContents.send('thumb:job', next.id, next.file);
+    }
   }
 
-  finish(result) {
-    clearTimeout(this.timer);
-    const { id, file } = this.current;
-    this.current = null;
+  finish(id, result) {
+    const job = this.active.get(id);
+    if (!job) return;
+    clearTimeout(job.timer);
+    this.active.delete(id);
     let record;
     if (result.image) {
       fs.writeFileSync(path.join(this.dir, `${id}.webp`), Buffer.from(result.image));
@@ -96,13 +109,23 @@ class ThumbService {
       record = { error: result.error || 'failed' };
     }
     fs.writeFileSync(path.join(this.dir, `${id}.json`), JSON.stringify(record));
-    this.notify(file.path, record);
+    this.notify(job.file.path, record);
     this.pump();
   }
 
-  fail(reason) {
+  /** Pencere çöktü ya da bir model takıldı. Suçlu bilinmiyorsa yalnız kalan dosya hatalı sayılır, diğerleri yeniden denenir. */
+  fail(reason, id) {
     this.closeWindow();
-    if (this.current) this.finish({ error: reason });
+    const jobs = [...this.active.values()];
+    for (const j of jobs) clearTimeout(j.timer);
+    const culprit = id ?? (jobs.length === 1 ? jobs[0].id : null);
+    for (const j of jobs) {
+      if (j.id === culprit || j.retried) continue;
+      this.active.delete(j.id);
+      this.queue.unshift({ id: j.id, file: j.file, retried: true });
+    }
+    for (const j of jobs) if (this.active.has(j.id)) this.finish(j.id, { error: reason });
+    this.pump();
   }
 
   closeWindow() {
@@ -114,9 +137,9 @@ class ThumbService {
 
   dispose() {
     clearTimeout(this.idle);
-    clearTimeout(this.timer);
+    for (const j of this.active.values()) clearTimeout(j.timer);
     this.queue = [];
-    this.current = null;
+    this.active.clear();
     this.closeWindow();
   }
 }
