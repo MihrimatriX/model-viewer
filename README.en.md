@@ -55,6 +55,8 @@ npm run dist        # build the Windows installer into release/
 
 Interface texts are written in Turkish in the code and wrapped in `tr('…')`; the English lives in `src/en.ts`, and `npm test` catches missing translations.
 
+Releases are automatic. Run **Actions → Sürüm → Run workflow** on GitHub, or raise the version in `package.json` and push to `main`. GitHub runs the tests, installs the result on a clean Windows machine, opens the sample model, and publishes only if all of that works.
+
 Built with Electron, React, three.js, glTF-Transform, Assimp, Open CASCADE and web-ifc.
 
 ## License

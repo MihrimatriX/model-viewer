@@ -80,6 +80,8 @@ test('sürüm karşılaştırması', async () => {
     findUpdate(fetch: () => Promise<Response>, current: string): Promise<string | null>;
   };
   assert.ok(isNewer('v1.10.0', '1.9.3'));
+  assert.ok(isNewer('v1.5.0', '1.5.0-0'));
+  assert.ok(!isNewer('v1.4.0', '1.5.0-0'));
   for (const old of ['v1.4.0', 'v1.3.9', 'v0.9.9', '', 'son']) assert.ok(!isNewer(old, '1.4.0'), old);
   const answer = (body: unknown, ok = true) => async () => ({ ok, json: async () => body }) as Response;
   assert.equal(await findUpdate(answer({ tag_name: 'v1.5.0' }), '1.4.0'), '1.5.0');

@@ -146,8 +146,9 @@ npm run site        # _site/ içine tanıtım sayfasını ve web sürümünü bi
 | `shared/scan.mjs`, `shared/thumbQueue.mjs` | Masaüstü ve webin ortak klasör tarama kuralları ve küçük resim sırası |
 | `public/workers/` | assimp, OpenCascade ve web-ifc ile dönüştürme |
 | `shared/formats.json` | Desteklenen biçimler; yeni biçim buraya eklenir |
+| `scripts/smoke.mjs` | Kurulu uygulamayı örnek modelle açıp dener; her sürümden önce GitHub'da çalışır |
 | `docs/` | Tanıtım sayfası, İngilizcesi `docs/en/` altında; `scripts/site.mjs` biçim listesini ve indirme düğmesini yerleştirir |
-| `.github/workflows/` | `pages.yml` siteyi yayımlar, `release.yml` sürüm etiketinden kurulum dosyası üretir |
+| `.github/workflows/` | `pages.yml` siteyi yayımlar, `release.yml` yeni sürümü derler, dener ve yayımlar |
 
 Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında, web sürümünde tarayıcının bu adrese ayırdığı alanda tutulur.
 
@@ -155,9 +156,16 @@ Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında, web sürümünde
 
 ### Yeni sürüm çıkarma
 
-1. `npm version minor` ile sürümü artır, `surum-notlari/` içine aynı numarayla notunu yaz ve gönder: `git push --follow-tags`.
-2. GitHub kurulum dosyasını üretip **taslak** bir sürüme ekler. İndirip dene.
-3. Taslağı yayımla. Tanıtım sayfasındaki indirme düğmesi kendiliğinden yeni sürüme döner, kurulu uygulamalar yeni sürümü haber verir.
+Sürümü GitHub kendisi derler ve yayımlar. Başlatmanın iki yolu var:
+
+- **Düğmeyle:** GitHub'da **Actions → Sürüm → Run workflow**. Artışı seç (`patch` düzeltme, `minor` yenilik, `major` büyük değişiklik); numarayı da o artırıp `main`'e işler. Sonra bilgisayarında `git pull` yap.
+- **Göndererek:** `package.json`'daki sürümü artırıp `main`'e gönder (`npm version minor`, sonra `git push`). Numara değişmediyse gönderim sürüm çıkarmaz.
+
+Önce testler çalışır, ardından üretilen dosya temiz bir Windows'a kurulur ve örnek model açılır. Biri başarısız olursa hiçbir şey yayımlanmaz; nedeni Actions sayfasında yazar. Yayımlanınca tanıtım sayfasındaki indirme düğmesi yeni sürüme döner, kurulu uygulamalar haber verir.
+
+Sürüm notu `surum-notlari/<numara>.md` dosyasından alınır (kurulum bölümü kendiliğinden eklenir). Dosya yoksa son sürümden beri yapılan işlemelerin başlıkları yazılır.
+
+`prerelease` seçeneği 1.5.0-0 gibi bir deneme sürümü yayımlar: indirilebilir, ama sitedeki düğme değişmez ve kimseye haber gitmez.
 
 ## Lisans
 

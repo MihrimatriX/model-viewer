@@ -1,42 +1,136 @@
-# "v1.3.0" gibi bir etiket gönderilince Windows kurulumunu üretir ve taslak sürüme ekler.
-# Taslağı indirip deneyen kişi yayımlar; tanıtım sayfası o zaman yeni sürüme döner.
+# Yeni sürümü kendiliğinden yayımlar. İki yolu var:
+#  - package.json'daki sürüm numarası artırılıp main'e gönderilir.
+#  - Actions › Sürüm › Run workflow: numarayı da bu iş artırır ve main'e işler.
+# Testler geçmez ya da kurulan uygulama örnek modeli açamazsa hiçbir şey yayımlanmaz.
 name: Sürüm
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      artis:
+        description: "Sürüm nasıl artsın? (prerelease: deneme sürümü, kullanıcılara haber verilmez)"
+        type: choice
+        options: [patch, minor, major, prerelease]
+        default: patch
 
 permissions:
-  contents: write
+  contents: read
+
+# Sürümler sırayla çıkar.
+concurrency:
+  group: surum
 
 jobs:
-  kurulum:
+  # Numarası daha önce yayımlanmış bir sürümse gönderim burada biter.
+  kontrol:
+    runs-on: ubuntu-latest
+    outputs:
+      yayimla: ${{ steps.bak.outputs.yayimla }}
+      artis: ${{ steps.bak.outputs.artis }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: bak
+        run: |
+          surum=$(node -p "require('./package.json').version")
+          etiket=$(git rev-parse -q --verify "refs/tags/v$surum^{commit}" || true)
+          # "npm version" etiketi de koyar: etiket bu işlemedeyse ve sürümü yoksa yine yayımlanır.
+          if [ -z "$etiket" ] || { [ "$etiket" = "$GITHUB_SHA" ] && ! gh release view "v$surum" > /dev/null 2>&1; }; then
+            echo "v$surum yayımlanacak."
+            echo "yayimla=evet" >> "$GITHUB_OUTPUT"
+          elif [ -n "$ARTIS" ]; then
+            echo "v$surum yayımlanmış, $ARTIS artışıyla yenisi çıkacak."
+            { echo "yayimla=evet"; echo "artis=$ARTIS"; } >> "$GITHUB_OUTPUT"
+          else
+            echo "v$surum yayımlanmış, yapılacak iş yok."
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIS: ${{ inputs.artis }}
+
+  yayimla:
+    needs: kontrol
+    if: needs.kontrol.outputs.yayimla == 'evet'
     runs-on: windows-latest
+    permissions:
+      contents: write # işleme, etiket, sürüm
+      actions: write # siteyi yenilemek için
     defaults:
       run:
         shell: bash
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: Etiket package.json ile aynı mı
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
 
+      - name: Sürüm numarasını artır
+        if: needs.kontrol.outputs.artis != ''
+        run: npm version "$ARTIS" --no-git-tag-version
+        env:
+          ARTIS: ${{ needs.kontrol.outputs.artis }}
+
       - run: npm ci
+
+      - run: npm test
 
       - run: npm run dist -- --publish never
 
-      - name: Taslak sürüm
+      - name: Kur ve örnek modeli aç
+        shell: pwsh
         run: |
-          cd release
-          sha256sum *.exe > SHA256SUMS.txt
-          cd ..
-          notlar="surum-notlari/${GITHUB_REF_NAME#v}.md"
-          if [ -f "$notlar" ]; then secenek=(--notes-file "$notlar"); else secenek=(--generate-notes); fi
-          gh release create "$GITHUB_REF_NAME" release/*.exe release/SHA256SUMS.txt --draft --title "Model Viewer ${GITHUB_REF_NAME#v}" "${secenek[@]}"
+          Start-Process -Wait (Get-Item release/Model-Viewer-Kurulum-*.exe) /S
+          node scripts/smoke.mjs "$env:LOCALAPPDATA\Programs\model-viewer\Model Viewer.exe" deneme.png
+          exit $LASTEXITCODE
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: deneme-goruntusu
+          path: deneme.png
+          if-no-files-found: ignore
+
+      # Notlar surum-notlari/<numara>.md dosyasından, yoksa son sürümden beri yapılan işlemelerden gelir.
+      - name: Yayımla
+        run: |
+          surum=$(node -p "require('./package.json').version")
+          notlar="surum-notlari/$surum.md"
+          onceki=$(git describe --tags --abbrev=0 --match 'v*' --exclude '*-*' --exclude "v$surum")
+          {
+            if [ -f "$notlar" ]; then
+              cat "$notlar"
+            else
+              git log --no-merges --format='- %s' "$onceki..HEAD" | grep -vE '^- [0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$' || true
+            fi
+            sed "s/{surum}/$surum/g" surum-notlari/kurulum.md
+          } > notlar.md
+          (cd release && sha256sum *.exe > SHA256SUMS.txt)
+
+          if [ -n "$ARTIS" ]; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m "$surum" package.json package-lock.json
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
+
+          secenek=()
+          if [[ "$surum" == *-* ]]; then secenek=(--prerelease); fi
+          gh release create "v$surum" release/*.exe release/SHA256SUMS.txt --target "$(git rev-parse HEAD)" \
+            --title "Model Viewer $surum" --notes-file notlar.md "${secenek[@]}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIS: ${{ needs.kontrol.outputs.artis }}
+
+      # Bu işin yayımladığı sürüm başka iş başlatmaz; indirme düğmesi için site buradan yenilenir.
+      - name: Siteyi yenile
+        run: gh workflow run pages.yml --ref main
+        env:
+          GH_TOKEN: ${{ github.token }}
