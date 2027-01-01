@@ -1,7 +1,8 @@
 // Masaüstünde Electron'un verdiği köprünün tarayıcı karşılığı. Dosyalar sunucuya gitmez:
 // sayfa onları service worker'a verir, okuyucular oradan alır.
 import { useWebAssets } from '../three/assets.ts';
-import { access, classify, describe, fileAt, freeName, fromDrop, known, pickFiles, pickFolder, restore, save, scanFolder, scanTextures, siblings } from './files.ts';
+import { access, addFiles, classify, describe, fileAt, fileLeaf, freeName, fromDrop, known, pickFiles, pickFolder, restore, save, scanFolder, scanTextures, siblings } from './files.ts';
+import sampleUrl from './ornek.glb?url';
 import { cancelThumb, holdThumbs, onThumb, requestThumb, retryLocked } from './thumbs.ts';
 
 const KEY = 'model-viewer';
@@ -76,6 +77,12 @@ window.api = {
     const ok = await access(path, true);
     if (ok) void retryLocked();
     return ok;
+  },
+
+  sample: async () => {
+    const res = await fetch(sampleUrl);
+    if (!res.ok) throw new Error(`Örnek model indirilemedi (${res.status})`);
+    return addFiles([fileLeaf(new File([await res.blob()], 'Koltuk.glb'))]);
   },
 
   pickModels: () => pickFiles('models'),

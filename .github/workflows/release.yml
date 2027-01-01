@@ -1,0 +1,42 @@
+# "v1.3.0" gibi bir etiket gönderilince Windows kurulumunu üretir ve taslak sürüme ekler.
+# Taslağı indirip deneyen kişi yayımlar; tanıtım sayfası o zaman yeni sürüme döner.
+name: Sürüm
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  kurulum:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Etiket package.json ile aynı mı
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run dist -- --publish never
+
+      - name: Taslak sürüm
+        run: |
+          cd release
+          sha256sum *.exe > SHA256SUMS.txt
+          cd ..
+          notlar="surum-notlari/${GITHUB_REF_NAME#v}.md"
+          if [ -f "$notlar" ]; then secenek=(--notes-file "$notlar"); else secenek=(--generate-notes); fi
+          gh release create "$GITHUB_REF_NAME" release/*.exe release/SHA256SUMS.txt --draft --title "Model Viewer ${GITHUB_REF_NAME#v}" "${secenek[@]}"

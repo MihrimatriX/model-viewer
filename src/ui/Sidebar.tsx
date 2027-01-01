@@ -141,6 +141,10 @@ export function Sidebar({ source }: { source: Source }) {
         {theme === 'dark' ? <Sun size={15} aria-hidden /> : <Moon size={15} aria-hidden />}
         <span>{theme === 'dark' ? 'Açık tema' : 'Koyu tema'}</span>
       </button>
+      <p className="version">
+        Sürüm {__VERSION__}
+        {isWeb && <a href="https://github.com/MihrimatriX/model-viewer" target="_blank" rel="noreferrer">Kaynak kodu</a>}
+      </p>
     </nav>
   );
 }

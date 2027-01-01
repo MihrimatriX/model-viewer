@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check as CheckIcon, Eye, FileBox, FolderPlus, Layers, Menu, RefreshCw, Search, Star, Tag as TagIcon, X } from 'lucide-react';
 import {
-  addToCollection, allFiles, comparePair, createCollection, forgetRecent, openFiles, openPaths, peekFile, peeking, removeFromCollection, rescan, setCover, setSettings, toast,
+  addToCollection, allFiles, comparePair, createCollection, forgetRecent, openFiles, openPaths, openSample, peekFile, peeking, removeFromCollection, rescan, setCover, setSettings, toast,
   toggleFavorite, unlockFolders, useStore, type Recent, type Source,
 } from '../store.ts';
 import { groupFiles, idOf, searcher, singles, type Group } from '../library.ts';
@@ -568,6 +568,7 @@ function Welcome() {
             <FileBox size={16} aria-hidden /> Dosya aç
           </button>
         </div>
+        {isWeb && <button type="button" className="link sample" onClick={() => void openSample()}>Yanında model yoksa örnek bir modelle dene</button>}
       </div>
       <dl className="format-list">
         {kinds.map((g) => (

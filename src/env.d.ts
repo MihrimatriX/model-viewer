@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+/** package.json'daki sürüm; derlemede yazılır. */
+declare const __VERSION__: string;
+
 interface FileInfo {
   path: string;
   name: string;
@@ -39,6 +42,8 @@ interface Window {
     pathsFromDrop?(data: DataTransfer): Promise<string[]>;
     /** Yalnızca web: okuma iznini (gerekiyorsa sorarak) yeniler. */
     unlock?(path: string): Promise<boolean>;
+    /** Yalnızca web: elinde model olmayan ziyaretçi için siteyle gelen örnek. */
+    sample?(): Promise<string[]>;
     classify(paths: string[]): Promise<{ models: FileInfo[]; folders: string[]; images: string[]; unknown: string[] }>;
     describe(paths: string[]): Promise<(FileInfo | null)[]>;
     /** null: tarayıcı klasör için yeniden izin istiyor. */

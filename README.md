@@ -1,12 +1,25 @@
 # Model Viewer
 
-3B model arşivini hızlıca gezmek ve incelemek için uygulama. Windows'ta kurulur, aynı arayüz tarayıcıda da çalışır. Modeller bilgisayardan çıkmaz; dosyaların yeri ve içeriği değişmez.
+**Türkçe** · [English](README.en.md)
+
+**3B model arşivini gezmek, ölçmek ve GLB'ye çevirmek için hızlı bir görüntüleyici.** FBX, OBJ, glTF, STEP ve BLEND dahil 56 biçimi açar. Windows'ta kurulur, aynı arayüz tarayıcıda da çalışır. Dosyaların cihazından çıkmaz; yerleri ve içerikleri değişmez.
+
+**[Tarayıcıda aç](https://mihrimatrix.github.io/model-viewer/uygulama/)** · **[Örnek modelle dene](https://mihrimatrix.github.io/model-viewer/uygulama/?ornek)** · **[Windows için indir](https://github.com/MihrimatriX/model-viewer/releases)** · **[Tanıtım sayfası](https://mihrimatrix.github.io/model-viewer/)**
+
+![Kütüphane: klasörler, koleksiyonlar ve etiketler solda, modellerin küçük resimleri sağda](docs/img/kitaplik.webp)
+
+| | |
+| --- | --- |
+| ![Koltukta iki nokta arası 74,7 cm ölçülmüş](docs/img/olcu.webp) **Ölç ve ölçekle.** Gerçek uzunluğu yaz, bütün model ona göre ölçeklensin. | ![Oyuncak araba ortadan kesilmiş](docs/img/kesit-araba.webp) **Kes.** X, Y ya da Z boyunca kaydırıp içine bak. |
+| ![İki model yan yana, kenar çizgileri açık](docs/img/karsi-tel.webp) **Karşılaştır.** İki model aynı açıdan birlikte döner. | ![UV açılımı modelin yanında](docs/img/uv.webp) **UV'yi denetle.** Doluluk ve çakışma yüzdesiyle. |
 
 ## Kurulum
 
-`release/Model-Viewer-Kurulum-1.2.0.exe` dosyasını çalıştır. Yönetici izni istemez; masaüstüne ve Başlat menüsüne kısayol ekler. Uygulama imzasız olduğu için Windows ilk açılışta uyarı gösterebilir.
+[Sürümler sayfasından](https://github.com/MihrimatriX/model-viewer/releases) `Model-Viewer-Kurulum-….exe` dosyasını indirip çalıştır. Yönetici izni istemez; masaüstüne ve Başlat menüsüne kısayol ekler. Kurulum imzasız olduğu için Windows “bilgisayarınızı korudu” uyarısı verebilir: **Ek bilgi → Yine de çalıştır**.
 
 Kurulum, model dosyalarının **Birlikte aç** listesine Model Viewer'ı ekler ama hiçbir uzantının varsayılan programını değiştirmez. Örneğin FBX'lerin çift tıklamayla burada açılması için: dosyaya sağ tıkla → Birlikte aç → Başka bir uygulama seç → Model Viewer → Her zaman.
+
+Kurmak istemezsen [tarayıcıda aç](https://mihrimatrix.github.io/model-viewer/uygulama/); farkları [Web sürümü](#web-sürümü) bölümünde.
 
 ## Kullanım
 
@@ -78,12 +91,7 @@ Ekranda görünen parçalar, malzemeler, texture'lar ve animasyonlar tek bir GLB
 
 ## Web sürümü
 
-```
-npm run web         # derle ve tarayıcıda aç
-npm run build:web   # dist-web/ içine yayımlanacak dosyaları üretir
-```
-
-`dist-web/` düz dosyalardan oluşur; herhangi bir statik barındırmaya, alt klasöre de konabilir. Sunucuda program gerekmez. Adres `https://` olmalıdır (`localhost` hariç), yoksa tarayıcı dosya okuma bölümünü çalıştırmaz.
+Adresi: **https://mihrimatrix.github.io/model-viewer/uygulama/**
 
 - Modeller sunucuya yüklenmez; tarayıcı onları doğrudan cihazdan okur.
 - Bilgisayarda Chrome ve Edge eklenen klasörü hatırlar, yeni oturumda yeniden izin ister. Firefox ve Safari'de klasörler her açılışta yeniden eklenir.
@@ -108,11 +116,16 @@ Bilinen sınırlar:
 
 ## Geliştirme
 
+Node.js 22.18 ya da yenisi gerekir.
+
 ```
 npm install
-npm start        # derle ve çalıştır
+npm start           # derle ve masaüstünde çalıştır
+npm run web         # web sürümünü derle ve tarayıcıda aç
 npm test
-npm run dist     # release/ içine kurulum dosyası üretir
+npm run dist        # release/ içine kurulum dosyası üretir
+npm run build:web   # dist-web/ içine web sürümünü üretir
+npm run site        # _site/ içine tanıtım sayfasını ve web sürümünü birlikte kurar
 ```
 
 | Klasör | İçerik |
@@ -129,5 +142,19 @@ npm run dist     # release/ içine kurulum dosyası üretir
 | `shared/scan.mjs`, `shared/thumbQueue.mjs` | Masaüstü ve webin ortak klasör tarama kuralları ve küçük resim sırası |
 | `public/workers/` | assimp, OpenCascade ve web-ifc ile dönüştürme |
 | `shared/formats.json` | Desteklenen biçimler; yeni biçim buraya eklenir |
+| `docs/` | Tanıtım sayfası; `scripts/site.mjs` biçim listesini ve indirme düğmesini yerleştirir |
+| `.github/workflows/` | `pages.yml` siteyi yayımlar, `release.yml` sürüm etiketinden kurulum dosyası üretir |
 
 Ayarlar ve küçük resimler `%APPDATA%\Model Viewer` altında, web sürümünde tarayıcının bu adrese ayırdığı alanda tutulur.
+
+`dist-web/` düz dosyalardan oluşur ve herhangi bir statik barındırmaya, alt klasöre de konabilir. Adres `https://` olmalıdır (`localhost` hariç), yoksa tarayıcı dosya okuma bölümünü çalıştırmaz.
+
+### Yeni sürüm çıkarma
+
+1. `npm version minor` ile sürümü artır, `surum-notlari/` içine aynı numarayla notunu yaz ve gönder: `git push --follow-tags`.
+2. GitHub kurulum dosyasını üretip **taslak** bir sürüme ekler. İndirip dene.
+3. Taslağı yayımla. Tanıtım sayfasındaki indirme düğmesi kendiliğinden yeni sürüme döner.
+
+## Lisans
+
+Kod [MIT](LICENSE) lisanslıdır. Birlikte dağıtılan kütüphaneler ve örnek modeller kendi lisanslarındadır: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

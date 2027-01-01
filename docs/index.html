@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model Viewer: 3B dosyalar için görüntüleyici</title>
+<meta name="description" content="FBX, OBJ, glTF, STEP ve BLEND dahil {{sayi}} biçim. Arşivini gez, modeli ölç, kes, ölçeğini düzelt, GLB olarak kaydet. Windows'ta ya da tarayıcıda.">
+<link rel="canonical" href="https://mihrimatrix.github.io/model-viewer/">
+<link rel="icon" href="img/simge.png">
+<meta name="theme-color" content="#e9eaec">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Model Viewer">
+<meta property="og:description" content="3B arşivini aç, gez, ölç. Windows'ta ya da tarayıcıda; dosyaların cihazından çıkmaz.">
+<meta property="og:image" content="https://mihrimatrix.github.io/model-viewer/img/og.png">
+<meta property="og:url" content="https://mihrimatrix.github.io/model-viewer/">
+<meta property="og:locale" content="tr_TR">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="font/archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="stil.css">
+<script src="betik.js" defer></script>
+</head>
+<body>
+
+<header class="ust">
+  <a class="marka" href="#bas"><img src="img/simge.png" width="28" height="28" alt="">Model Viewer</a>
+  <nav>
+    <a href="#bicimler">Biçimler</a>
+    <a href="https://github.com/MihrimatriX/model-viewer">GitHub</a>
+  </nav>
+</header>
+
+<main id="bas">
+
+<section class="giris">
+  <div class="giris-yazi">
+    <h1>3B arşivini aç, gez, ölç.</h1>
+    <p>FBX, OBJ, glTF, STEP, BLEND… toplam {{sayi}} biçim. Modelin ölçeğini düzelt, içini kesip bak, tek bir GLB olarak kaydet. Dosyaların cihazından çıkmaz.</p>
+    <div class="dugmeler">
+      {{indir}}
+      <a class="dugme {{acSinif}}" href="uygulama/">Tarayıcıda aç</a>
+    </div>
+    <p class="ornek">Yanında model yok mu? <a href="uygulama/?ornek">Bu koltukla dene</a></p>
+  </div>
+
+  <div class="sahne" id="sahne" data-mod="tel">
+    <div class="katmanlar">
+      <img class="alt" src="img/koltuk-malzeme.webp" width="1120" height="1166" alt="Turuncu kadife koltuk, malzemeleriyle">
+      <img class="ust-katman" id="mod-resim" src="img/koltuk-tel.webp" width="1120" height="1166" alt="Aynı koltuğun tel kafes görünümü">
+      <span class="cizgi" aria-hidden="true"><i></i></span>
+      <input id="perde" type="range" min="0" max="100" value="54" step="0.5" aria-label="İki görünüm arasındaki perde">
+    </div>
+    <div class="kunye"><b>39,9K</b> üçgen <b>82,66 × 68,62 × 57,03</b> cm</div>
+    <div class="modlar" role="radiogroup" aria-label="Perdenin sağındaki görünüm">
+      <button type="button" role="radio" aria-checked="true" data-mod="tel">Tel kafes</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="uv">UV deseni</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="normal">Normal</button>
+      <button type="button" role="radio" aria-checked="false" data-mod="gri">Gri</button>
+    </div>
+  </div>
+</section>
+
+<section class="olcek" aria-labelledby="olcek-baslik">
+  <div class="olcek-yazi">
+    <h2 id="olcek-baslik">Dosyasında 25 metre yazan fener</h2>
+    <p>Bu hazır modelin boyu dosyada <b>25,66 m</b>. Yanındaki kişi 1,75 m. Model Viewer'da uzunluğun üstüne gerçeğini yazarsın, model orantılı küçülür; kaydettiğin GLB de o boyda olur.</p>
+    <div class="alan">
+      <label for="boy">Y</label>
+      <input id="boy" type="text" inputmode="decimal" value="25,66" autocomplete="off" aria-describedby="boy-not">
+      <span>m</span>
+    </div>
+    <input id="boy-surgu" type="range" min="0" max="100" value="100" step="0.2" aria-label="Fenerin boyu">
+    <p class="not" id="boy-not">Kutuya <button type="button" id="gercek">2,6 yaz</button> ya da kaydır.</p>
+  </div>
+  <div class="cizim" id="cizim" role="img" aria-label="Fenerin boyu ile 1,75 metrelik bir insanın karşılaştırması">
+    <div class="olcu-y"><span id="olcu-y">25,66 m</span></div>
+    <img src="img/fener.webp" width="665" height="1100" alt="">
+    <div class="kisi" id="kisi">
+      <svg viewBox="0 0 44 175" aria-hidden="true"><circle cx="22" cy="12" r="11.5"/><path d="M12 27h20a9 9 0 0 1 9 9v48a4.5 4.5 0 0 1-9 0V44h-1.5v125a5.5 5.5 0 0 1-11 .0V100h-1v69a5.5 5.5 0 0 1-6 5.5 5.5 5.5 0 0 1-5-5.5V44H12v40a4.5 4.5 0 0 1-9 0V36a9 9 0 0 1 9-9Z"/></svg>
+      <span>1,75 m</span>
+    </div>
+  </div>
+</section>
+
+<section class="kitaplik" aria-labelledby="kitaplik-baslik">
+  <div class="yan">
+    <h2 id="kitaplik-baslik">Klasörünü göster, gerisini o listelesin</h2>
+    <div>
+      <p>Alt klasörleri tarar, her modelin küçük resmini çizer. Aynı modelin FBX, OBJ ve GLB'si tek kartta toplanır. Fareyle üstünde durunca model döner, <kbd>Boşluk</kbd> sekme açmadan gösterir.</p>
+      <p>Etiketler ve koleksiyonlar uygulamada tutulur. Dosyalarının yeri de adı da değişmez.</p>
+    </div>
+  </div>
+  <img class="ekran" src="img/kitaplik.webp" width="1920" height="1140" loading="lazy" alt="Kütüphane: solda klasörler, koleksiyonlar ve etiketler; sağda modellerin küçük resimleri">
+</section>
+
+<section class="araclar" aria-label="İnceleme araçları">
+  <figure class="a1">
+    <img src="img/olcu.webp" width="1920" height="1140" loading="lazy" alt="Koltuğun oturağında iki nokta arası 74,7 cm ölçülmüş">
+    <figcaption><b>Ölç.</b> İki nokta seç, imleç köşeye otursun. Doğru uzunluğu biliyorsan yaz, bütün model ona göre ölçeklensin.</figcaption>
+  </figure>
+  <figure class="a2">
+    <img src="img/kesit-araba.webp" width="1920" height="1140" loading="lazy" alt="Oyuncak araba X ekseninde ortadan kesilmiş">
+    <figcaption><b>Kes.</b> X, Y ya da Z boyunca kaydır, içine bak.</figcaption>
+  </figure>
+  <figure class="a3">
+    <img src="img/uv.webp" width="1920" height="1140" loading="lazy" alt="Antika kameranın UV açılımı ve yanında modeli">
+    <figcaption><b>UV'yi denetle.</b> Açılım modelin yanında; doluluk ve çakışma yüzdesiyle.</figcaption>
+  </figure>
+  <figure class="a4">
+    <img src="img/karsi-tel.webp" width="1920" height="1140" loading="lazy" alt="Koltuk ve büst yan yana, kenar çizgileri açık">
+    <figcaption><b>Karşılaştır.</b> İki model aynı açıdan, birlikte döner. Aynı boyda ya da kendi ölçülerinde.</figcaption>
+  </figure>
+</section>
+
+<section class="glb" aria-labelledby="glb-baslik">
+  <img src="img/kamera.webp" width="{{kameraW}}" height="1100" loading="lazy" alt="Ahşap ayaklı antika kamera">
+  <div>
+    <h2 id="glb-baslik">Görsellerle birlikte tek GLB</h2>
+    <p>Ekranda ne görüyorsan o: parçalar, malzemeler, texture'lar ve animasyonlar. Texture boyutunu ve üçgen sayısını istersen düşürürsün. Bu kamerada üçgen sayısı ve texture boyutu aynı kaldı:</p>
+    <dl class="cubuklar">
+      <div style="--k:1"><dt>Elindeki dosya</dt><dd>17 MB</dd></div>
+      <div style="--k:.34"><dt>Her yerde açılsın</dt><dd>5,8 MB</dd></div>
+      <div style="--k:.22"><dt>En küçük dosya</dt><dd>3,7 MB</dd></div>
+    </dl>
+    <p class="not"><b>Her yerde açılsın</b> standart glTF yazar. <b>En küçük dosya</b> meshopt ve WebP kullanır; eski programlar açamayabilir.</p>
+  </div>
+</section>
+
+<section class="bicimler" id="bicimler" aria-labelledby="bicim-baslik">
+  <h2 id="bicim-baslik">{{sayi}} biçim, dönüştürmeden</h2>
+  {{bicimler}}
+  <p class="not">max, ma, mb, c4d ve skp kendi programları olmadan okunamaz. Yeni Blender sürümlerinin .blend dosyaları açılmayabilir.</p>
+</section>
+
+<section class="nerede" aria-labelledby="nerede-baslik">
+  <h2 id="nerede-baslik">Kur ya da sekmede aç</h2>
+  <div class="tablo">
+    <table>
+      <thead><tr><td></td><th scope="col">Windows</th><th scope="col">Tarayıcı</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Kurulum</th><td>Tek dosya, yönetici izni istemez</td><td>Yok</td></tr>
+        <tr><th scope="row">Dosyaların</th><td>Yalnız diskten okunur, internete bağlanmaz</td><td>Cihazında kalır, hiçbir yere yüklenmez</td></tr>
+        <tr><th scope="row">Eklenen klasör</th><td>Hatırlanır</td><td>Bilgisayarda Chrome ve Edge hatırlar</td></tr>
+        <tr><th scope="row">Çift tıklayıp açma</th><td>Birlikte aç listesinde</td><td>Sürükleyip bırakarak</td></tr>
+        <tr><th scope="row">Telefon</th><td>Yok</td><td>Çalışır, ağır modelde bellek yetmeyebilir</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="dugmeler">
+    {{indir}}
+    <a class="dugme {{acSinif}}" href="uygulama/">Tarayıcıda aç</a>
+  </div>
+  {{indirNot}}
+</section>
+
+</main>
+
+<footer>
+  <p>Kaynak kodu <a href="https://github.com/MihrimatriX/model-viewer">GitHub'da</a>, MIT lisanslı. Kullanılan kütüphaneler: <a href="uygulama/lisanslar.txt">lisanslar</a>.</p>
+  <p>Bu sayfadaki modeller <a href="https://github.com/KhronosGroup/glTF-Sample-Assets">Khronos glTF Sample Assets</a> koleksiyonundan, CC0. Sayfa çerez koymaz, başka siteden bir şey yüklemez.</p>
+</footer>
+
+</body>
+</html>

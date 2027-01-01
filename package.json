@@ -1,10 +1,19 @@
 {
   "name": "model-viewer",
   "productName": "Model Viewer",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
-  "description": "3B model arşivi görüntüleyici",
-  "author": "AFU",
+  "description": "3B model arşivini hızlıca gezmek, ölçmek ve GLB olarak dışa aktarmak için görüntüleyici",
+  "author": "Ahmet Faruk Uzunkaya",
+  "license": "MIT",
+  "homepage": "https://mihrimatrix.github.io/model-viewer/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MihrimatriX/model-viewer.git"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
   "main": "electron/main.cjs",
   "devDependencies": {
     "@gltf-transform/core": "^4.5.1",
@@ -37,6 +46,7 @@
     "prebuild:web": "node scripts/copy-libs.mjs",
     "build:web": "tsc && vite build --mode web",
     "web": "npm run build:web && vite preview --mode web --open",
+    "site": "npm run build:web && node scripts/site.mjs",
     "start": "npm run build && electron .",
     "test": "node --no-warnings --test \"tests/*.test.ts\"",
     "dist": "npm run build && electron-builder --win"
@@ -78,6 +88,23 @@
       "language": "1055",
       "include": "build/installer.nsh",
       "artifactName": "Model-Viewer-Kurulum-${version}.${ext}"
-    }
+    },
+    "extraFiles": [
+      {
+        "from": "dist/lisanslar.txt",
+        "to": "lisanslar.txt"
+      },
+      {
+        "from": "LICENSE",
+        "to": "LICENSE.txt"
+      }
+    ]
+  },
+  "overrides": {
+    "minimatch@^9.0.3": "^11.0.33",
+    "minimatch@^10.2.5": "^11.0.33",
+    "semver@~7.7.3": "^7.8.6",
+    "tar@^7.5.4": "^8.2.4",
+    "tar@^7.5.7": "^8.2.4"
   }
 }

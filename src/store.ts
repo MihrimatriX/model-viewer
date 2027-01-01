@@ -288,6 +288,16 @@ export async function openPaths(paths: string[]) {
   }
 }
 
+/** Web: siteyle gelen örnek modeli indirip açar. */
+export async function openSample() {
+  toast('Örnek model indiriliyor…');
+  try {
+    await openPaths(await window.api.sample!());
+  } catch {
+    toast('Örnek model indirilemedi. Bağlantını denetleyip yeniden dene.', 'error');
+  }
+}
+
 /** Yeni yazılan dosyayı açar; aynı dosya zaten açıksa sekmesi yeni haliyle yenilenir. */
 export async function openSaved(path: string) {
   const old = get().tabs.find((t) => idOf(t.path) === idOf(path));

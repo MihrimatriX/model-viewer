@@ -71,7 +71,7 @@ const entryDir = (entry: FileSystemDirectoryEntry): Dir =>
     }
   });
 const entryLeaf = (e: FileSystemFileEntry): Leaf => ({ name: e.name, open: () => new Promise((ok, fail) => e.file(ok, fail)) });
-const fileLeaf = (f: File): Leaf => ({ name: f.name, open: async () => f });
+export const fileLeaf = (f: File): Leaf => ({ name: f.name, open: async () => f });
 
 interface Root {
   name: string;
