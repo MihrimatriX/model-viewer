@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b3d43"/><stop offset="1" stop-color="#1a1b1d"/></linearGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#bg)"/>
+  <!-- Üst yüz düz, sol yüz UV damalı, sağ yüz gölgede. -->
+  <path d="M256 92 398 174 256 256 114 174Z" fill="#ffc98a"/>
+  <path d="M114 174 256 256V420L114 338Z" fill="#ff9d2e"/>
+  <path d="M114 174 185 215V297L114 256ZM185 297 256 338V420L185 379Z" fill="#fff1de"/>
+  <path d="M398 174 256 256V420L398 338Z" fill="#b65f00"/>
+</svg>
